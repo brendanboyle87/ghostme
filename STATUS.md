@@ -31,6 +31,8 @@ The owner supplied a mixed test inbox and authorized one qualifying opt-out. The
 
 Four messages supplied both HTTPS one-click and mailto instructions. None of the six exposed List-ID, and none of the mailto instructions passed the existing envelope validator. The AgentMail gateway returned HTTP 403 for the documented raw-message route on the promotional one-click candidate, so signed-header coverage could not be established. The result was zero external requests. The redacted local walkthrough shows the intake and review outcome. [Get Raw Message](https://docs.agentmail.to/api-reference/inboxes/messages/get-raw) · [RFC 8058](https://www.rfc-editor.org/rfc/rfc8058.html)
 
+The subsequent local implementation lets the owner verify the selected original message and separately approve one exact HTTPS POST. Synthetic DKIM fixtures exercised missing List-ID, a simulated HTTP 403, altered or unsigned headers, an unsafe DNS result, replacement of a reviewed URL, submission and restart deduplication. A separate local HTTPS fixture received one TLS-verified POST. The app records an accepted HTTP outcome as submitted and monitors later mail. This revision is local only. Hosted original-message access and external unsubscribe delivery remain open.
+
 ## Measured local fixtures
 
 | Measure | Result |
@@ -39,7 +41,7 @@ Four messages supplied both HTTPS one-click and mailto instructions. None of the
 | Acknowledged synthetic HTTP opt-outs | 32 / 32 matched fixture authorization, zero protected-category false positives |
 | Local procedure and reply samples | 7 / 7 procedure samples and 10 / 10 reply samples matched. Samples exercise ambiguous and identity-dependent cases. |
 | Discovery email bodies | 0 in synthetic evaluation |
-| Automated checks | 48 Node tests, 3 Chromium browser journeys, 1 mobile WebKit journey, syntax and production archive checks |
+| Automated checks | 51 Node tests and 3 Chromium browser journeys passed on the local one-click revision. Syntax and offline production archive installation passed. The earlier baseline also passed 1 mobile WebKit journey. |
 
 The hosted Jev sample and the local fixture evaluation are separate measurements. [Evaluation command](README.md#verify)
 
@@ -51,7 +53,7 @@ The real UTC expiration, single job lease, spend cutoff, persistent per-workspac
 
 ## Known limitations
 
-- AgentMail provides sender authentication verdicts without exact signed-header coverage. External RFC 8058 one-click stays in review; the controlled HTTPS unsubscribe route and the owner-scoped AgentMail mailto fixture passed.
+- AgentMail list metadata lacks exact signed-header coverage. The deployed build holds external one-click for review. The local path uses the original message when available; the existing gateway denied that endpoint during the live probe.
 - External mailbox inference uses local rules. General external site research and authenticated account closure are deferred. The controlled HTML research covers FitTrack and Wander Club.
 - Anonymous visitors use only the synthetic demo and simulated transport. The private AgentMail workspace is disabled in public-demo mode.
 

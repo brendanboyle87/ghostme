@@ -334,12 +334,30 @@ function liveMailbox(ctx) {
       el('strong', {}, item.sender), muted([item.category, item.mechanism, item.decision].join(' · ')),
       item.accountEvidence && muted(item.accountEvidence),
       item.submittedAt && muted(item.postSubmission ? 'Later marketing observed after submission.' :
-        item.monitored ? 'No further marketing observed during the monitoring period.' : 'Request accepted for sending. Monitoring for later marketing.'),
+        item.monitored ? 'No further marketing observed during the monitoring period.' :
+          item.oneClick?.state === 'submitted' ? 'Mailing list accepted the request. Monitoring for later marketing.' :
+            'Request accepted for sending. Monitoring for later marketing.'),
       item.status === 'outcome-unconfirmed' && muted('Delivery outcome requires review.'),
-      item.canAuthorize && !item.authorization && el('details', {},
+      liveOneClickControls(item, dispatch, mail.paused),
+      item.canAuthorize && !item.authorization && !['queued', 'approved'].includes(item.oneClick?.state) && el('details', {},
         el('summary', {}, 'Review email unsubscribe'), muted('Authorize routine unsubscribe from this mailing list via ' + item.recipient + '.'),
         action('Authorize this list and recipient', () => dispatch('unsubscribe', { id: item.id, destination: item.recipient }))),
       item.authorization && !item.submittedAt && action('Revoke authorization', () => dispatch('revoke-unsubscribe', { id: item.id })))));
+}
+
+function liveOneClickControls(item, dispatch, paused) {
+  const review = item.oneClick;
+  if (!review || item.authorization || item.submittedAt) return null;
+  const request = (name, digest) => dispatch(name, { id: item.id, digest });
+  if (review.state === 'queued') return muted('Checking the original email for a valid unsubscribe signature.');
+  if (review.state === 'approved') return el('div', {}, muted('Approved. GhostMe will recheck the original before sending.'),
+    action('Revoke one-click approval', () => request('revoke-one-click')));
+  if (review.state === 'verified') return el('div', {},
+    muted('Unsubscribe signature verified. You can approve one HTTPS request to ' + review.host + ' for this message.'),
+    !paused && action('Approve one-click unsubscribe', () => request('approve-one-click', review.digest)));
+  return el('div', {}, review.reason && muted(review.reason),
+    ['available', 'blocked'].includes(review.state) && !paused &&
+      action('Verify one-click headers', () => request('verify-one-click')));
 }
 
 function caseDetails(ctx, item) {

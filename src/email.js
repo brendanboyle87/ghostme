@@ -329,9 +329,9 @@ function isPublicAddress({ address, family }) {
   return family === 6 && globalV6.check(address, 'ipv6') && !nonPublicV6.check(address, 'ipv6');
 }
 
-function postAtAddress(url, destination, signal) {
+function postAtAddress(url, destination, signal, sendRequest) {
   return new Promise(resolve => {
-    const outgoing = request(url, {
+    const outgoing = sendRequest(url, {
       method: 'POST',
       agent: false,
       rejectUnauthorized: true,
@@ -344,7 +344,7 @@ function postAtAddress(url, destination, signal) {
       const status = incoming.statusCode;
       incoming.destroy();
       if (status >= 200 && status < 300) {
-        resolve({ status: 'completed', reason: 'Mailing list accepted the one-click request' });
+        resolve({ status: 'submitted', reason: 'Mailing list accepted the one-click request' });
       } else if (status >= 300 && status < 500 && status !== 408 && status !== 429) {
         resolve({ status: 'needs_review', reason: 'Mailing list declined the one-click request' });
       } else {
@@ -356,7 +356,7 @@ function postAtAddress(url, destination, signal) {
   });
 }
 
-export async function postOneClick(candidate, { allowNetwork = false, signal } = {}) {
+export async function postOneClick(candidate, { allowNetwork = false, signal, check, resolveHost = lookup, sendRequest = request } = {}) {
   signal?.throwIfAborted();
   const url = parseUrl(candidate?.url);
   if (allowNetwork !== true || !candidate?.eligible || !verifiedCandidates.has(candidate) ||
@@ -370,7 +370,7 @@ export async function postOneClick(candidate, { allowNetwork = false, signal } =
   let abortLookup;
   try {
     destinations = await Promise.race([
-      lookup(url.hostname, { all: true }),
+      resolveHost(url.hostname, { all: true }),
       new Promise((_, reject) => {
         abortLookup = () => reject(requestSignal.reason);
         requestSignal.addEventListener('abort', abortLookup, { once: true });
@@ -384,5 +384,7 @@ export async function postOneClick(candidate, { allowNetwork = false, signal } =
   if (!destinations.length || !destinations.every(isPublicAddress)) {
     return { status: 'needs_review', reason: 'One-click destination is outside permitted public addresses' };
   }
-  return postAtAddress(url, destinations[0], requestSignal);
+  check?.();
+  requestSignal.throwIfAborted();
+  return postAtAddress(url, destinations[0], requestSignal, sendRequest);
 }

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 const gateway = /^https:\/\/api\.sprites\.dev\/v1\/gateway\/agentmail\/[\w-]{1,128}\/?$/;
 const maxResponse = 512 * 1024;
+export const maxOriginalMessageBytes = 512 * 1024;
 const mailAddress = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@(?:[a-z0-9-]+\.)+[a-z]{2,63}$/i;
 export const stableId = value => createHash('sha256').update(value).digest('hex');
 const pathId = value => {
@@ -27,7 +28,7 @@ export class AgentMailError extends Error {
   }
 }
 
-async function jsonResponse(response) {
+async function boundedBody(response, maxBytes = maxResponse) {
   const reader = response.body?.getReader();
   if (!reader) throw new Error('Missing provider response');
   const chunks = [];
@@ -35,14 +36,24 @@ async function jsonResponse(response) {
   try {
     while (true) {
       const { value, done } = await reader.read();
-      if (done) return JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
+      if (done) return Buffer.concat(chunks, size);
       size += value.length;
-      if (size > maxResponse) throw new Error('Provider response limit exceeded');
+      if (size > maxBytes) throw new Error('Provider response limit exceeded');
       chunks.push(Buffer.from(value));
     }
   } finally {
     await reader.cancel().catch(() => {});
   }
+}
+
+function originalDownload(value) {
+  if (typeof value !== 'string' || value.length > 8192 || /[\s\\\p{Cc}]/u.test(value)) return null;
+  const url = URL.parse(value);
+  if (!url || url.protocol !== 'https:' || url.username || url.password || url.port || url.hash ||
+      !(url.hostname === 'cdn.agentmail.to' || /^[a-z0-9]+\.cloudfront\.net$/.test(url.hostname)) ||
+      !url.searchParams.get('Signature') || !url.searchParams.get('Key-Pair-Id') ||
+      !(url.searchParams.get('Policy') || url.searchParams.get('Expires'))) return null;
+  return url;
 }
 
 export class AgentMailProvider {
@@ -70,7 +81,7 @@ export class AgentMailProvider {
         await response.body?.cancel();
         throw new AgentMailError(operation, response.status);
       }
-      return await jsonResponse(response);
+      return JSON.parse((await boundedBody(response)).toString('utf8'));
     } catch (error) {
       signal?.throwIfAborted();
       throw error instanceof AgentMailError ? error : new AgentMailError(operation);
@@ -107,6 +118,31 @@ export class AgentMailProvider {
       const match = data.messages?.find(message => message.message_id === id && message.inbox_id === inbox);
       if (!match) throw error;
       return match;
+    }
+  }
+
+  async getRawMessage(inbox, id, { signal } = {}) {
+    const operation = 'get original message';
+    const deadline = AbortSignal.timeout(7_000);
+    const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    try {
+      const original = await this.#call(operation, `inboxes/${pathId(inbox)}/messages/${pathId(id)}/raw`, { signal: requestSignal });
+      const url = originalDownload(original?.download_url);
+      if (original?.message_id !== id || !url || !Number.isSafeInteger(original.size) ||
+          original.size < 1 || original.size > maxOriginalMessageBytes) throw new AgentMailError(operation, 422);
+      const response = await this.#fetch(url.href, {
+        method: 'GET', redirect: 'error', signal: requestSignal, headers: { 'Accept-Encoding': 'identity' }
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new AgentMailError(operation, response.status);
+      }
+      const raw = await boundedBody(response, original.size);
+      if (raw.length !== original.size) throw new AgentMailError(operation, 422);
+      return raw;
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw error instanceof AgentMailError ? error : new AgentMailError(operation);
     }
   }
 

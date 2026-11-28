@@ -104,7 +104,8 @@ function preferenceValue(kind, value) {
   return null;
 }
 
-export async function startApp({ config = readConfig(), hold, now = Date.now, followupMs, playbackIntervalMs, ownerEnv = process.env, mailProvider } = {}) {
+export async function startApp({ config = readConfig(), hold, now = Date.now, followupMs, playbackIntervalMs,
+  ownerEnv = process.env, mailProvider, oneClick } = {}) {
   const classifier = config.endpoint ? new TypeSafeClassifier({ endpoint: config.endpoint }) : null;
   const guard = openGuard(join(config.dataDir, 'guard.sqlite'), config.runtimeDir ?
     { now, expiresAt: config.expiresAt, flyLimit: config.flyLimit, runtimeDir: config.runtimeDir, followupMs, playbackIntervalMs } :
@@ -114,7 +115,7 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
   const auth = config.password ? digest(`Basic ${Buffer.from(`ghostme:${config.password}`).toString('base64')}`) : null;
   const provider = mailProvider ?? (config.mailEndpoint ? new AgentMailProvider({ endpoint: config.mailEndpoint }) : null);
   const live = provider && auth && !config.publicDemo ? createLiveRuntime({
-    dataDir: config.dataDir, provider, userInbox: config.userInbox, businessInbox: config.businessInbox, guard, now
+    dataDir: config.dataDir, provider, userInbox: config.userInbox, businessInbox: config.businessInbox, guard, now, oneClick
   }) : null;
   const gmailOwner = auth ? createGmailOwner({ env: ownerEnv, now, guard, dataDir: config.dataDir }) : null;
   const actionToken = randomBytes(32).toString('base64url');
@@ -213,6 +214,13 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
           if (!live.unsubscribePreference(body.id, body.destination, body.action === 'unsubscribe')) {
             throw new RequestError(409, 'The mailing list or recipient no longer matches the reviewed action');
           }
+        } else if (['verify-one-click', 'approve-one-click', 'revoke-one-click'].includes(body.action)) {
+          const revoking = body.action === 'revoke-one-click';
+          if (owner.agent_paused && !revoking) throw new RequestError(409, 'The private worker is paused');
+          if (!live.oneClickDecision(body.id, body.action, body.digest)) {
+            throw new RequestError(409, 'This one-click request is unavailable or has changed');
+          }
+          if (revoking) return json(202, { saved: true });
         } else if (!['activate', 'poll', 'advance'].includes(body.action)) {
           throw new RequestError(400, 'Unknown AgentMail control');
         }
