@@ -276,14 +276,14 @@ export async function runDeployment(action, { target, approval, observation, sta
   const stage = `${runtime}/deploy-${randomUUID()}`;
   const remote = async (args, label, directory) => {
     await pinned();
-    return cli(['exec', ...scopeTo(config), '--no-port-forward', ...(directory ? ['--dir', directory] : []), '--', ...args], label);
+    return cli(['exec', ...scopeTo(config), '--no-port-forward', '--no-stdin', ...(directory ? ['--dir', directory] : []), '--', ...args], label);
   };
   await remote(['sh', '-c', 'set -eu; umask 077; test "$HOME" = /home/sprite; test ! -L "$1"; test ! -e "$1/shutdown.json"; mkdir -p "$1"; chmod 700 "$1"; mkdir "$2"',
     'sh', runtime, stage], 'Prepare owner-only staging directory');
   await pinned();
-  await cli(['file', 'push', ...scopeTo(config), localArchive, `${stage}/archive.tgz`], 'Upload the allowlisted package');
+  await cli(['file', 'push', '-p', ...scopeTo(config), localArchive, `${stage}/archive.tgz`], 'Upload the allowlisted package');
   await pinned();
-  await cli(['file', 'push', ...scopeTo(config), localConfig, `${stage}/ghostme.env`], 'Upload the owner-only environment');
+  await cli(['file', 'push', '-p', ...scopeTo(config), localConfig, `${stage}/ghostme.env`], 'Upload the owner-only environment');
   await remote(['sh', '-c', installScript, 'sh', config.remoteProjectDir, runtime, stage,
     packageInfo.archiveSha256, packageInfo.sourceSha256], 'Install lockfile production dependencies');
   const nodePath = (await remote(['sh', '-c', 'command -v node'], 'Identify Sprite Node executable')).trim();

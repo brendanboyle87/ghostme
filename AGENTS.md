@@ -8,3 +8,4 @@
 - Follow sections 3.1–3.3 for every deployment decision. Use one approved Sprite, a $3 or lower gross Fly usage cutoff, and native Codex Automations for the two-hour watchdog, December 2 05:05 UTC shutdown, and 14:00 UTC verification. Do not provision Fly Machines or add a cloud scheduler. Keep shutdown non-destructive unless the owner specifically approves deletion of the exact target after backup verification.
 - Keep social copy and the Hacksgiving entry as drafts until the user authorizes publication and submission.
 - For authorized parallel work, give each subagent a separate write scope and these project instructions. Verify subagent changes in the integrated application before claiming completion.
+- Work from the final execution addendum. AgentMail live transport is owner-only and uses the two existing inboxes. Keep the simulated case clock and real external action authorization separate. Gmail onboarding is deferred.

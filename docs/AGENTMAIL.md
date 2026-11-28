@@ -1,0 +1,27 @@
+# Private AgentMail workflow
+
+GhostMe uses the official Fly AgentMail connector with the two existing inboxes. The user mailbox sends and receives. The second inbox handles controlled fictional-company responses. Keep the API key in the Fly connector. Configure only the gateway base URL and two inbox IDs in the mode-0600 deployment record. [Fly connector guide](https://fly.io/sprites/ecosystem/#use-sprites-with-agentmail) · [AgentMail permissions](https://docs.agentmail.to/permissions)
+
+## Runtime boundaries
+
+| Path | Inputs and actions | Clock |
+| --- | --- | --- |
+| Anonymous-ready demo | Synthetic history, controlled company HTTP requests, fictional correspondence and isolated preferences | Demo days |
+| Private FitTrack case | Synthetic account evidence, controlled HTTP research, actual AgentMail messages and owner-approved follow-up | Fictional processing days. Calls, polling and delivery retry limits use real time. |
+| Private external mail | AgentMail message-list metadata, local classification, per-list authorization for eligible email unsubscribe | Real UTC |
+
+The shared worker takes a single durable lease and reserves inference and AgentMail work in the application guard. Each inbox has a durable overlapping time window, bounded page size and a deduplication ledger. The fictional responder has its own SQLite state. A response can change an agent case only when an approved case has been submitted and correlated with mail received from the configured business inbox. AgentMail replies use its native reply endpoint, with a case-reference-correlated new email only after definitive connector rejection of that reply route. Provider requests use stable idempotency keys. An ambiguous result is held for review once the bounded recovery window ends.
+
+Jev receives compact structured evidence through the official TypeSafe gateway. External mail subject text, addresses, headers, bodies, and unsubscribe parameters stay outside external inference. For approved controlled correspondence, the response decision uses local evidence flags and keeps the extracted case reference and processing interval in the application. AgentMail provides aggregate DKIM and DMARC verdicts without attesting which headers a verified signature covers. The existing RFC 8058 path requires coverage of both unsubscribe headers. Other mail can qualify for the email opt-out path if the exact destination matches the authenticated sender domain and the owner authorizes that particular list. [TypeSafe data use](https://help.typesafe.ai/articles/5974925716) · [AgentMail message fields](https://docs.agentmail.to/api-reference/inboxes/messages/get) · [RFC 8058](https://www.rfc-editor.org/rfc/rfc8058.html)
+
+The official Fly AgentMail connector is designed for polling. GhostMe caps each request and checks its global expiry and budget before dispatch. Scheduled jobs remain durable while the Sprite sleeps. A hosted wake requires the approved native Codex trigger. [Fly AgentMail connector](https://fly.io/sprites/ecosystem/#use-sprites-with-agentmail) · [AgentMail rate limits](https://docs.agentmail.to/knowledge-base/rate-limits)
+
+## Private review
+
+1. Run authenticated port forwarding using the approved Sprite. Open the loopback address with username `ghostme` and the password stored locally in `.ghostme/lifecycle/deploy-password`. Close the proxy after the review so the Sprite can suspend.
+2. Activate the synthetic experience, open **Settings**, and choose **Start private mailbox review**. The private card reports live inbox access, any external lists and the fictional case clock. Use **Check for mail** when a run is due.
+3. Open **Privacy Cases → Private AgentMail cases → FitTrack**. Check the published procedure, exact recipient and content, and the single authorized follow-up before approving.
+4. Check for mail to see the AgentMail acknowledgment. Once the case has a follow-up date, advance only the fictional case by seven days from Settings. Check for mail again for the completion confirmation.
+5. Expand **Email correspondence** to trace the submitted request, provider reply, follow-up and final response. The reported deletion concerns the fictional FitTrack account. Keep mailbox identifiers and local credentials out of shared recordings.
+
+Use [STATUS.md](../STATUS.md) for the observed live results and outstanding verification. [Private access and deployment](DEPLOYMENT.md)

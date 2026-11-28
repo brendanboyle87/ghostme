@@ -1,81 +1,47 @@
-# GhostMe manual setup
+# GhostMe manual setup and owner review
 
-## What the owner needs to do
+## Current setup
 
-| When | Owner action | What to share with Codex |
-| --- | --- | --- |
-| Complete | The original v2.3 is preserved in Git. Fly CLI access was authorized. | No further file handoff. |
-| Before deployment | Open the [Fly dashboard](https://fly.io/dashboard), choose the intended organization, and check its plan, remaining credits, and current spend. Explicitly approve provisioning one **private** GhostMe Sprite and specify the maximum permitted spend across Fly and TypeSafe. | Organization slug, effective allowances, and the approved limits. |
-| When requested by the CLI | Sign in to the intended Fly organization in the browser if existing CLI authorization needs renewal or lacks Sprites access. An organization admin is needed to inspect billing and can restrict private URL access to admins. | Confirmation of successful sign-in and the organization slug. |
-| Before hosted connector verification | In [TypeSafe API Keys](https://console.typesafe.ai/keys), create a GhostMe key if the selected organization has available credits. Add it directly to the official TypeSafeAI Connector in Fly. Approve any necessary top-up before paying. | Connector setup confirmation and its credential-free gateway URL or connection ID. |
-| Optional, after the synthetic flow works | Set up Gmail OAuth for a dedicated test inbox and explicitly consent to the scopes needed for the test. | Confirmation that the test inbox is authorized through the local credential flow. |
-| After reviewing the working private demo | Decide whether to authorize public application access. A synthetic recording can provide the competition demo while the Sprite URL is private. | Explicit authorization if the deployed URL should become public. |
-| After reviewing the submission materials | Authorize the social post and form submission separately. Provide the entrant name and email in the submission workflow. | Which social account to use and approval to publish and submit. |
+One private `ghostme` Sprite is deployed in the existing Fly Free-plan organization. The immutable resource pin, owner approval, local review password, and last billing observation are kept in the ignored `.ghostme/lifecycle/` directory. The existing TypeSafe and AgentMail connectors are restricted to this Sprite. The AgentMail connector reuses two verified inboxes. [Deployment evidence](STATUS.md)
 
-Enter credentials and payment details in the relevant provider's interface or in the local secret input. Keep tokens, API keys, OAuth client secrets, refresh tokens, real mail, and billing screenshots out of chat, Git, terminal output, and demo artifacts.
+| When | Owner action |
+| --- | --- |
+| Private review | Open an authenticated loopback proxy and use the review password stored locally. Try the synthetic demo and the private AgentMail case. |
+| FitTrack approval | Review the exact message, recipient, disclosure and one delayed follow-up before approving the fictional deletion request. |
+| Before further hosted testing or the budget cutoff | Check the Fly billing dashboard for gross organization usage, cycle, remaining allowance, and credit details. Confirm TypeSafe prepaid balance and AgentMail daily allowance in their consoles. |
+| Through December 2 verification | Keep the Mac awake, online and running Codex. Review the cost watchdog results and the status of the pinned Sprite. |
+| Before sharing | Approve any public app access, social announcement, and entry separately. Verify the code and demo links from a reviewer account. |
 
-## Fly.io account and spending preflight
+## Private access
 
-The owner reported the Free plan with a $5 monthly allowance and $0.00 gross usage. The local November assessment uses Fly's documented renewal on the first of the month and applies a conservative December 1 00:00 UTC cutoff. Exact dashboard timing remains unverified and the estimate excludes promotional credits. The Fly CLI returned an empty conventional app list. After upgrading the Sprites CLI and authenticating, the official Sprites API returned HTTP 200 with zero Sprites. The initial watchdog estimate reserves about $0.95 of gross exposure within the $3 limit. The project has provisioned no Fly resources.
-
-Before creating a Sprite, recheck gross usage and cycle dates, inspect the Sprite inventory in the dashboard, and authorize the exact private target. Start from [Fly Billing](https://fly.io/dashboard/brendan-boyle/billing) and [Sprites](https://fly.io/dashboard/brendan-boyle/sprites). If CLI token creation still fails after browser authorization, open [Sprites Tokens](https://fly.io/dashboard/brendan-boyle/sprites/tokens). Use the intended organization and a GhostMe-only name scope where available. Use the dashboard-approved credential flow on the owner host. Keep the token in the OS keyring; never paste it into chat. Do not retry a rate-limited provider until its recovery window has elapsed.
-
-With an illustrative 1 CPU, 4 GB RAM and 1 GB of hot storage, five minutes of active time reserves about $0.0106 gross at the published rates. Forty-eight such cycles reserve about $0.51, plus storage, any outside usage, and an estimation margin. The model is a separate expense and needs the owner's approval before use. These are planning estimates only. They do not establish the account's actual CPU/RAM, credits, or billed usage.
-
-1. Sign in at the [Fly dashboard](https://fly.io/dashboard) or use [Fly signup](https://fly.io/app/sign-up) if there is no existing account. Choose the organization that should own GhostMe. Its slug appears in the dashboard URL. The organization admin can review billing. [Fly organization permissions](https://docs.fly.io/security/org-roles-permissions)
-2. In that organization's Billing page, record the plan, active credits and expiration dates, billing organization if linked, current spend, and remaining allowance. Open Cost Explorer from the dashboard. The upcoming invoice is `https://fly.io/dashboard/ORG_SLUG/billing/invoices/upcoming`. Check November and December separately because the deployment crosses the monthly boundary. [Fly billing](https://docs.fly.io/about/billing), [Fly staff guidance on the upcoming invoice](https://community.fly.io/t/more-sprites-plans/26857/3)
-3. Verify the provider's displayed credits for this organization. Fly documents a one-time $1 credit that expires after seven days without a card, $5/month on eligible Free organizations with a card, and a $30 Sprite credit for eligible new Free organizations with a card. At the $5 threshold the Free plan can automatically move to Pay As You Go and bill the full month's usage from the first cent. Fly's cost guide says Pay As You Go has no cap. [Fly Free plan](https://docs.fly.io/about/free-plan), [Fly cost management](https://docs.fly.io/about/cost-management)
-4. Estimate through the December 2 expiration with the expected uptime, conservative CPU and RAM, hot and cold storage, and a margin for overlapping organization spend and delayed billing data. Fly lists CPU at $0.0385/CPU-hour, RAM at $0.021875/GB-hour, hot storage at $0.000683/GB-hour, and cold storage at $0.000027/GB-hour. A paused Sprite can still incur storage costs. Confirm the displayed rates before approving spend. [Sprite pricing](https://fly.io/sprites/)
-5. Review TypeSafe's credits under **Settings → Billing** in the [TypeSafe console](https://console.typesafe.ai/). Keep auto-recharge disabled. TypeSafe lists $0.042 per million billable input tokens, free output, and no trial credits. A workspace needs available credit to create a key. A TypeSafe organization admin can add prepaid credits after the amount is approved. [TypeSafe pricing](https://help.typesafe.ai/articles/5187202169-how-much-does-jev-cost), [TypeSafe credit setup](https://help.typesafe.ai/articles/7771619341-how-do-i-add-credits)
-6. Record the approval and exact Fly organization, approved Sprite name, operational cutoff, and spend thresholds. Verify the application budget and expiry locally. Establish what source the spending automation can read using existing authorization. A local runtime and model-call estimate can bound GhostMe activity but cannot verify the provider invoice. [Fly cost management](https://docs.fly.io/about/cost-management), [TypeSafe System One response counters](https://docs.typesafe.ai/api/system-one)
-
-## Private Sprite
-
-Reuse the existing authorized Fly account and its Sprites CLI authentication. Install the [Sprites CLI](https://docs.fly.io/sprites/cli/installation) if `sprite` is unavailable. `sprite org list` lists configured organizations. If auth is missing, run `sprite login -o <org-slug>` and complete the consent prompt in the browser. Check `sprite list -o <org-slug>` against the intended account before any create or update. Keep CLI auth in the local keyring. [Sprites CLI commands](https://docs.fly.io/sprites/cli/commands)
-
-After provisioning approval, the commands below show the expected privacy settings. Use the approved organization and name from the deployment record.
+Run an authenticated proxy from this checkout.
 
 ```bash
-sprite create -o <org-slug> --skip-console --label project:ghostme <sprite-name>
-sprite config update -o <org-slug> -s <sprite-name> --url-auth sprite --private-access admins
-sprite info -o <org-slug> <sprite-name>
-sprite proxy -o <org-slug> -s <sprite-name> 3001:8080
+sprite proxy -s ghostme 3001:8080
 ```
 
-Verify the dashboard at `http://127.0.0.1:3001` through the proxy and confirm the hosted URL denies an unauthenticated request. Use Sprite Services to restore processes after a cold wake and the local Sprite Tasks API for an active autonomous run that needs to survive idle detection. Keep task holds short and stop renewals at expiry or circuit-breaker trip. [Private URL and proxy](https://docs.fly.io/sprites/working-with-sprites), [Managed services](https://docs.fly.io/sprites/concepts/services), [Tasks API](https://docs.fly.io/sprites/keeping-sprites-running)
+Open `http://127.0.0.1:3001` with username `ghostme` and the password stored in `.ghostme/lifecycle/deploy-password`. Close the proxy when finished. The hosted URL requires platform authentication. [Private review](docs/PRIVATE_REVIEW.md) · [AgentMail walkthrough](docs/AGENTMAIL.md)
 
-## Agent-first synthetic review
+## Billing and connector observations
 
-Run the application locally and open **Experience GhostMe** to start automatic playback. Owner testing requires no Gmail consent. Follow the private walkthrough before approving any hosted work. Gmail remains **Coming soon** until the dedicated test mailbox is verified. [Private review](docs/PRIVATE_REVIEW.md)
+The last owner dashboard snapshot was a Free plan with $0.00 gross use and $5.00 remaining at 09:12 UTC on November 28. The later lifecycle preflight reserves active compute, reporting lag, and shutdown margin against the $3 estimated gross limit. A refresh in the dashboard is needed before that reserve reaches the cutoff. Store the updated observation using the schema in the automation runbook. The November observation expires at rollover, and the shutdown latch persists across cycles. [Current estimates](STATUS.md) · [Fly billing](https://docs.fly.io/about/billing) · [Automation setup](docs/AUTOMATIONS.md)
 
-## Official TypeSafeAI Sprites Connector
+Use the existing TypeSafe prepaid balance. The gateway does not expose workspace billing. AgentMail’s two inboxes are reachable using the existing key. Its Free plan documentation lists 100 sends per day, while the actual workspace-wide use belongs in the AgentMail console. Keep keys in the providers’ configured connector secrets and avoid including real inbox IDs in Git, terminal output, or shared screenshots. [TypeSafe console](https://console.typesafe.ai/) · [AgentMail console](https://console.agentmail.to/)
 
-1. In [TypeSafe API Keys](https://console.typesafe.ai/keys), select the approved TypeSafe organization and create a dedicated GhostMe key. Developers can create keys when the organization has available credits. Keys belong to the organization and TypeSafe has no per-key spend cap. [TypeSafe key permissions](https://help.typesafe.ai/articles/8310295754-who-can-create-and-manage-api-keys)
-2. In the [Fly dashboard](https://fly.io/dashboard), select the approved Fly organization and open **Sprites → Connectors → Add connector → TypeSafeAI**. Enter the key into that field so Fly stores it in the connector. [Fly TypeSafeAI setup](https://fly.io/sprites/ecosystem/#use-sprites-with-typesafeai)
-3. Open the connector's access configuration. Turn off **Allow all sprites**. Require the GhostMe name prefix and `project:ghostme` label. Verify the Authorized Sprites list only contains the intended Sprite, then save. The official connector allows `POST /v1/systemone` and `GET /v1/models`. [Connector access policies](https://docs.fly.io/sprites/concepts/connectors), [TypeSafeAI paths](https://fly.io/sprites/ecosystem/#use-sprites-with-typesafeai)
-4. Inside the authorized GhostMe Sprite, use the connector's **API Usage** example or discover its credential-free URL with `curl --fail-with-body --silent --show-error https://api.sprites.dev/v1/gateway/list`. The base URL is `https://api.sprites.dev/v1/gateway/typesafe/<connection_id>` and the decision endpoint appends `/v1/systemone`. Configure GhostMe with the assigned connector URL. Call the model list and run one approved, synthetic `POST /v1/systemone` canary. Record the endpoint host, success status, model, typed answer, and token counters. The gateway authenticates the Sprite and attaches the TypeSafe key. [Official Jev connector guide](https://fly.io/sprites/jev/), [Jev request and response](https://docs.typesafe.ai/api/system-one)
-5. Keep the competition demo synthetic. If real email processing through an external classifier is contemplated, review which fields leave GhostMe and the provider's data policy beforehand. TypeSafe offers free zero data retention through a support request. [TypeSafe data use and retention](https://help.typesafe.ai/articles/5974925716), [Zero data retention setup](https://help.typesafe.ai/articles/9520184411)
+No additional Gmail setup is needed for the sprint. The UI marks Gmail **Coming soon**.
 
-## Optional Gmail test mailbox
+## Emergency shutdown
 
-1. Select or create a dedicated test Google Cloud project and enable the Gmail API. [Create a project](https://console.cloud.google.com/projectcreate), [Enable Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com)
-2. Configure Google Auth Platform branding. For a personal Gmail test, choose **External** with **Testing** status and add the dedicated test inbox as a test user. The testing refresh token normally expires after seven days for Gmail scopes. [Branding](https://console.cloud.google.com/auth/branding), [Audience](https://console.cloud.google.com/auth/audience), [OAuth testing status](https://developers.google.com/identity/protocols/oauth2/production-readiness/overview)
-3. In **Data Access**, enable `https://www.googleapis.com/auth/gmail.metadata` for read-only scanning. Add `https://www.googleapis.com/auth/gmail.send` only when testing approved outbound messages. Follow the Google verification requirements before broader use. [Data Access](https://console.cloud.google.com/auth/scopes), [Gmail scope classifications](https://developers.google.com/workspace/gmail/api/auth/scopes)
-4. For runtime consent, create a **Web application** OAuth client and select **Use this client for an AI-powered agent**. Register the exact private callback `http://localhost:3000/api/auth/google/callback` for local use. A separate **Desktop app** OAuth client is used only by the seeder. Keep the downloaded JSON and refresh token in the local approved secret location. Google requires encryption at rest for stored OAuth tokens. [OAuth clients](https://console.cloud.google.com/auth/clients), [Google desktop flow](https://developers.google.com/workspace/gmail/api/quickstart/nodejs), [Google credential requirements](https://developers.google.com/identity/protocols/oauth2/policies)
-5. Grant consent only from the dedicated mailbox. Run `node scripts/seed-gmail.mjs --dry-run --count 5` without credentials. When the owner confirms the exact dedicated address, use the separate Desktop OAuth setup and `--insert --count 5`. The seeding grant requests `gmail.insert` and identity verification, and is revoked after the batch. Seed before runtime consent when sharing a Cloud project. Remove OAuth access after testing in [Google Account connections](https://myaccount.google.com/connections). [Google Workspace user-data policy](https://developers.google.com/workspace/workspace-api-user-data-developer-policy)
+Use the pinned local controller from the canonical checkout.
 
-Configure the private runtime from [.env.example](.env.example) with the exact Web OAuth ID, secret, callback, test mailbox, and a 64-character hex vault key. Use a local owner password, open the matching local origin, and use **Connect Gmail**. Verify metadata-only scan progress and zero email bodies accessed. No real mailbox use has been verified yet.
+```bash
+node scripts/lifecycle.mjs emergency
+```
 
-## Spending monitor and December 2 shutdown
+The controller locks the trigger, restricts the URL, checkpoints the app, and stops the verified service and scoped sessions. Verify the recorded result, remaining usage and any retained storage. Destructive cleanup requires separate authorization for the exact Sprite and a verified backup. [Lifecycle runbook](docs/AUTOMATIONS.md)
 
-The three native local tasks have been saved in paused state. The actual local runner and Fly access must pass the first read-only check before activation. Keep the owner's Mac awake, online, and running Codex through December 2 at 9 a.m. Eastern. See the [automation runbook](docs/AUTOMATIONS.md).
+The active native tasks are the two-hour watchdog, the **December 2 05:05 UTC** shutdown and **14:00 UTC** final verification. Local execution depends on the Mac, Codex and Fly authorization remaining available. The app independently blocks work at the real UTC expiry. The application cutoff and credits cannot cap Fly’s final invoice.
 
-- Use native Codex Automations for monitoring and December 2 shutdown. Verify the automation runner can reach the existing authenticated Fly account and the exact approved GhostMe organization and Sprite. The billing view requires the appropriate organization role. Keep the Fly billing identity out of the app and Sprite.
-- Capture a dated billing baseline and document the source, observation time, threshold, and action for both Fly and TypeSafe. Treat unavailable or stale observations as actionable monitoring failures. Fly MCP's `get_credit_balance` reports purchased account credits only. Use the billing dashboard for promotional credits and actual spending. Confirm the runtime breaker blocks new billable work and releases active holds when its limit or expiration is reached. [Fly MCP account tools](https://mcp.fly.io/#tool-reference), [Fly Cost Explorer](https://community.fly.io/t/revamped-billing-page-with-a-new-cost-explorer/26154)
-- At shutdown, capture the approved synthetic evidence or state first, stop GhostMe services and holds, and verify the URL and worker are unavailable. Removing the disposable GhostMe Sprite also removes its local filesystem, services, checkpoints and URL. Use confirmed authorization for this exact deletion if clean removal is needed to end storage spend. Verify the Sprite is absent after authorized removal and inspect later invoice adjustments separately. [Sprite destruction](https://docs.fly.io/sprites/cli/commands#sprite-destroy), [Sprite storage billing](https://fly.io/sprites/)
+## Hacksgiving entry
 
-## Hacksgiving submission
-
-The form closes **November 29, 2026 at 11:59 p.m. Pacific**, which is **November 30 at 2:59 a.m. Eastern**. It requires entrant name, contact email, Fly account email if different, agent name and description, connector name, code URL, demo URL, and a link to a social post tagging `@flydotio` on X, Bluesky, LinkedIn, or Reddit. The code and demo must be reviewable by the judges. Review the full repository history, specification, documentation, and media for secrets or private data before changing visibility or sharing them. Confirm the code and demo URLs from a reviewer-equivalent browser session. [Hacksgiving rules](https://fly.io/hacksgiving/), [Official submission form](https://docs.google.com/forms/d/e/1FAIpQLSfZ_xearoDOSRXI3VjAbM4BJlObUdxSFO0SDwyZ8G6M2lapRQ/viewform), [GitHub repository visibility](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility)
-
-The owner must review the working private demo and explicitly authorize any public app access. Obtain authorization before posting the announcement or submitting the form.
+The published deadline is November 29 at midnight Pacific. The owner reviews the private demo and the proposed links before authorizing external publication. [Submission draft](SUBMISSION.md) · [Official rules](https://fly.io/hacksgiving/)

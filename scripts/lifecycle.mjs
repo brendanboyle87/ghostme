@@ -181,7 +181,7 @@ export function management(config, command = runCommand) {
       await command(config.spriteBin, args, `Application lifecycle ${action}`);
     },
     async service() { return api(servicePath); },
-    async createService(definition) { return api(servicePath, { method: 'PUT', body: definition }); },
+    async createService(definition) { return api(servicePath, { method: 'PUT', body: definition, json: false }); },
     async stopService() { await api(`${servicePath}/stop`, { method: 'POST', json: false }); },
     async sessions() {
       const sessions = await api(`${spritePath}/exec`);

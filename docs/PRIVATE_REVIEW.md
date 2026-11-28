@@ -29,7 +29,10 @@ To regenerate the private recording, install Playwright Chromium and run `node s
 - The local browser journey covers dedicated routes, a protected unsubscribe destination, deferred and remembered preferences, pause and resume, fast-forward, exact case approval, company acknowledgment and completion, restart, replay, and isolated visitor state.
 - The browser-closed playback test records new arrivals and a completed timeline. FitTrack stays pending when the user withholds approval, and the worker schedules no more automatic demo events. This verifies local backend progression. Hosted cold wakes and production scheduling still require a private Sprite test.
 - Subscription discovery and case interactions used fictional metadata and controlled HTTP services. Fixture evaluation found 32 acknowledged opt-outs, zero protected-category false positives, six initial exceptions, and zero message bodies accessed.
-- The official TypeSafeAI SDK and gateway contract passed fixture tests. Live Sprite-backed TypeSafeAI requests and metering remain to be verified. Gmail’s metadata-only adapter passed fixture tests. Real consent, metadata retrieval, and any recorded Gmail walkthrough remain pending.
-- The latest Fly preflight found zero Sprites and zero Fly Machines. The owner reported $0.00 gross usage and $5 remaining. No infrastructure was provisioned for this review. Refresh the account observation before approving any paid work.
-- The native Codex watchdog, December 2 **05:05 UTC** shutdown, and **14:00 UTC** verification are saved and paused pending the approved private target. Their local lifecycle controls passed fixture tests. [Automation status](AUTOMATIONS.md)
-- Next release improvement after owner approval is to verify the official connector and an authenticated cold wake on the single private Sprite, then capture that evidence alongside the synthetic recording. [Current status](../STATUS.md)
+See the latest review status for measured Jev and AgentMail results and pending release gates. [Status](../STATUS.md)
+
+## Current private Sprite review
+
+The deployed app is available through authenticated port forwarding. Use the exact approved Sprite with `sprite proxy -s ghostme 3001:8080`, then open `http://127.0.0.1:3001`. Use the account’s existing Sprite authorization and the application’s separate `ghostme` username and local review password. The password is in `.ghostme/lifecycle/deploy-password`. Close the proxy after review.
+
+For a review of genuine email transport, use the private AgentMail workspace in Settings, then open its FitTrack entry under Privacy Cases. Keep the screenshot and recording audience limited to synthetic content and redacted live evidence. [Private AgentMail walkthrough](AGENTMAIL.md) · [Latest evidence](../STATUS.md)

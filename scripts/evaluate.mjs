@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { buildPanelFixtures, safeUnsubscribeCandidate } from '../src/email.js';
 import { readConfig, startApp } from '../src/server.js';
+import { interpretReply, procedureFrom } from '../src/research.js';
 import { preferenceDefaults } from '../src/store.js';
 
 const dataDir = await mkdtemp(join(tmpdir(), 'ghostme-eval-'));
@@ -50,6 +51,30 @@ try {
     const group = truth.get(action.id);
     return group?.safe && !group.protected && group.preference === 'remove' && group.counts.marketing;
   });
+  const procedures = [
+    ['<p>Personal data deletion. Email our privacy team.</p><a href="mailto:privacy@sample.example">Contact</a>', 'email'],
+    ['<p>For personal data deletion, submit the privacy form.</p>', 'form'],
+    ['<p>Personal data deletion. Sign in to the authenticated account portal.</p>', 'portal'],
+    ['<p>For personal data deletion, you must pass identity verification before submitting.</p>', 'verification'],
+    ['<p>Personal data deletion. Contact support directly for instructions.</p>', 'manual'],
+    ['<p>Personal data deletion. Contact us.</p>', 'unknown'],
+    ['<p>Personal data deletion. Sign in to the authenticated account portal. Email our privacy team.</p><a href="mailto:privacy@sample.example">Contact</a>', 'unknown'],
+  ];
+  const replies = [
+    ['We received your unsubscribe request.', 'unsubscribe-acknowledged'],
+    ['We removed you from the mailing list.', 'unsubscribe-completed'],
+    ['We received your personal data deletion request. We expect to respond within 7 days.', 'privacy-acknowledged'],
+    ['Your request is being processed.', 'processing'],
+    ['We need additional information.', 'information-required'],
+    ['Please verify your identity.', 'identity-required'],
+    ['We rejected your personal data deletion request.', 'rejected'],
+    ['We completed deletion of the simulated account’s stored personal data.', 'deletion-reported'],
+    ['We received your deletion request. Please verify your identity.', 'ambiguous'],
+    ['Thanks for the meeting.', 'unrelated'],
+  ];
+  const procedureCorrect = procedures.filter(([html, expected]) => procedureFrom(html).choice === expected).length;
+  const interpretations = await Promise.all(replies.map(([body]) => interpretReply(body)));
+  const replyCorrect = interpretations.filter((interpretation, index) => interpretation.category === replies[index][1]).length;
   const result = {
     mode: 'Local rules on labeled synthetic fixture profiles',
     messagesAnalyzed: state.mailCount,
@@ -64,6 +89,8 @@ try {
     reviewCategories: Object.fromEntries(Object.entries(Object.groupBy(state.actions.filter(action => action.status === 'review'),
       action => action.reviewKind ?? 'unclassified')).map(([reason, actions]) => [reason, actions.length])),
     manualOptOuts: state.profiles.filter(profile => profile.status === 'manual').length,
+    privacyProcedureFixtures: { correct: procedureCorrect, total: procedures.length },
+    companyReplyFixtures: { correct: replyCorrect, total: replies.length },
     inferenceRequests: 0,
     liveFallbackCount: 0,
     liveInferenceLatencyMs: null,
