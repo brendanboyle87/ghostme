@@ -245,6 +245,9 @@ function privacy(ctx) {
       (item.status !== 'candidate-identified' && (item.status !== 'manual-intervention' || item.payload)) : true);
   return el('div', { className: 'stack' },
     title('Privacy Cases', 'Follow account discoveries, request approvals, and company responses.'),
+    ctx.data.liveMail?.cases?.length > 0 && card(heading('Private AgentMail cases'),
+      ctx.data.liveMail.cases.map(item => row(item.company, item.nextAction,
+        () => ctx.open({ type: 'live-case', id: item.id }), pill(caseStates[item.status] ?? item.status, 'work'), '□'))),
     filters(ctx, 'privacy', [['discovered', 'Discovered accounts'], ['active', 'Active cases'], ['resolved', 'Resolved cases']]),
     card(items.length ? items.map(item => row(item.company,
       current === 'discovered' ? 'Potential account · Last contact ' + (item.lastContact ? dayFormat.format(item.lastContact) : 'unknown') :
@@ -294,8 +297,9 @@ function settings(ctx) {
         label('Email bodies accessed', formatNumber(data.bodiesAccessed))),
       muted('The demo uses fictional mail and company services. Its clock affects this workspace only.'),
       el('div', { className: 'actions' }, action('Reset workspace', ctx.reset))),
+    liveMailbox(ctx),
     card(heading('Connections'), muted('Gmail integration · Coming soon'),
-      muted('GhostMe uses mailbox metadata for discovery. History and consent belong to this workspace.')),
+      muted(data.liveMail?.configured ? 'AgentMail is configured for private review.' : 'AgentMail is unavailable in this workspace.')),
     card(heading('About GhostMe'), muted('Unsubscribe. Delete. Disappear.'),
       muted(data.liveDecisions ? formatNumber(data.liveDecisions) + ' live TypeSafeAI decisions recorded in this workspace.' :
         'This workspace has no verified live TypeSafeAI decisions. Local synthetic rules power the demo.'),
@@ -309,27 +313,68 @@ export function renderView(ctx, route) {
     '/app/subscriptions': subscriptions, '/app/privacy-cases': privacy, '/app/settings': settings })[route](ctx);
 }
 
+function liveMailbox(ctx) {
+  const mail = ctx.data.liveMail;
+  if (!mail?.configured) return null;
+  const dispatch = (actionType, details = {}) => ctx.mutate('/api/owner/agentmail', { action: actionType, ...details });
+  const result = mail.lastResult;
+  const health = mail.error ? 'Unavailable' : !result ? 'Awaiting first scan' : result.state === 'reachable' ? 'Mailbox reads verified' :
+    [result.operation, result.status ? 'HTTP ' + result.status : 'Unavailable'].join(' · ');
+  return card(heading('Private AgentMail workspace'),
+    muted('Incoming mail is evaluated on real time. The fictional FitTrack case uses its own accelerated clock.'),
+    facts(label('Connection', health), label('User mailbox', mail.userInbox), label('Business mailbox', mail.businessInbox),
+      label('Last mailbox check', timestamp(mail.lastPoll)), label('Synthetic history', formatNumber(mail.historyCount ?? 0))),
+    el('div', { className: 'actions' }, !mail.activated ? action('Start private mailbox review', () => dispatch('activate'), 'primary') :
+      [action('Check for mail', () => dispatch('poll')), action(mail.paused ? 'Resume private worker' : 'Pause private worker', () =>
+        dispatch(mail.paused ? 'resume' : 'pause'))]),
+    mail.activated && el('p', {}, 'Fictional case day ' + mail.day + '. ', !mail.paused && mail.day < 28 &&
+      action('Advance only the fictional case 7 days', () => dispatch('advance'))),
+    (mail.newsletters ?? []).length > 0 && heading('Incoming external email'),
+    (mail.newsletters ?? []).map(item => el('div', { className: 'timeline-entry' },
+      el('strong', {}, item.sender), muted([item.category, item.mechanism, item.decision].join(' · ')),
+      item.accountEvidence && muted(item.accountEvidence),
+      item.submittedAt && muted(item.postSubmission ? 'Later marketing observed after submission.' :
+        item.monitored ? 'No further marketing observed during the monitoring period.' : 'Request accepted for sending. Monitoring for later marketing.'),
+      item.status === 'outcome-unconfirmed' && muted('Delivery outcome requires review.'),
+      item.canAuthorize && !item.authorization && el('details', {},
+        el('summary', {}, 'Review email unsubscribe'), muted('Authorize routine unsubscribe from this mailing list via ' + item.recipient + '.'),
+        action('Authorize this list and recipient', () => dispatch('unsubscribe', { id: item.id, destination: item.recipient }))),
+      item.authorization && !item.submittedAt && action('Revoke authorization', () => dispatch('revoke-unsubscribe', { id: item.id })))));
+}
+
 function caseDetails(ctx, item) {
+  const live = item.transport === 'agentmail-controlled';
+  const decide = (actionType) => live ? ctx.mutate('/api/owner/agentmail', { action: actionType, id: item.id, digest: item.digest }) :
+    ctx.mutate('/api/cases/' + actionType, { id: item.id, digest: item.digest });
   const pending = item.status === 'awaiting-approval';
   return el('div', { className: 'stack detail-content' },
     title(item.company, caseStates[item.status] ?? item.status), muted(item.nextAction),
     facts(label('Account evidence', (item.evidence ?? []).join(' ') || 'Pending'), label('Last contact', item.lastContact ? dayFormat.format(item.lastContact) : 'Unknown'),
       label('Confidence boundary', item.uncertainty),
-      item.policy && label('Simulated privacy source', item.policy.source),
+      item.policy && label('Fictional research sources', (item.policy.sources ?? [item.policy.source]).filter(Boolean).join(' · ')),
+      item.policy?.classification && label('Procedure classification', item.policy.classification),
       item.policy && label('Procedure', item.policy.instructions),
       item.policy?.consequences?.length && label('Potential consequences', item.policy.consequences.join(' · '))),
-    item.companyId === 'wander-club' && item.status === 'manual-intervention' &&
+    !live && item.companyId === 'wander-club' && item.status === 'manual-intervention' &&
       action('Keep this account', () => ctx.mutate('/api/cases/keep', { id: item.id })),
-    item.payload && card(heading('Personal data deletion request'), muted(item.payload.text),
+    item.payload && card(heading('Personal data deletion request'), el('p', { className: 'email-text' }, item.payload.text),
+      item.payload.subject && facts(label('Email subject', item.payload.subject), label('Transport', 'AgentMail · fictional company')),
       facts(label('Destination', item.payload.destination), label('Information disclosed', item.payload.identifiers.join(', ')),
         label('Authorized follow-ups', formatNumber(item.payload.authorizedFollowUp.maxAttempts))),
+      item.payload.authorizedFollowUp.text && el('details', {}, el('summary', {}, 'Review the authorized follow-up email'),
+        muted('Earliest after ' + item.payload.authorizedFollowUp.afterDays + ' fictional days.'), el('p', { className: 'email-text' }, item.payload.authorizedFollowUp.text)),
       pending && el('div', { className: 'actions' },
-        action('Approve exact request', () => ctx.mutate('/api/cases/approve', { id: item.id, digest: item.digest }), 'primary'),
-        action('Decline request', () => ctx.mutate('/api/cases/decline', { id: item.id, digest: item.digest })))),
-    (pending || item.status === 'manual-intervention') && action('Defer decision', () =>
+        action('Approve exact request', () => decide('approve'), 'primary'),
+        action('Decline request', () => decide('decline')))),
+    !live && (pending || item.status === 'manual-intervention') && action('Defer decision', () =>
       ctx.mutate('/api/decisions/defer', { kind: 'case', id: item.id, defer: true }, 'Deferred for three simulated days.')),
-    item.submission && facts(label('Company reference', item.submission.reference), label('Response due', 'Simulated day ' + item.submission.dueDay)),
+    item.submission && facts(label('Company reference', item.submission.reference), (item.followUpDay || item.submission.dueDay) && label('Follow-up due', 'Fictional day ' + (item.followUpDay ?? item.submission.dueDay))),
     item.response && muted(item.response.note),
+    item.messages?.length > 0 && card(heading('Email correspondence'), item.messages.map(message => el('details', { className: 'timeline-entry' },
+      el('summary', {}, (message.direction === 'inbound' ? 'Company response' : 'GhostMe sent') + ' · ' + timestamp(message.at)),
+      muted((message.transport === 'agentmail-controlled' ? 'AgentMail · fictional company' : 'Simulated transport') +
+        (message.source ? ' · ' + message.source : '')),
+      el('p', { className: 'email-text' }, message.text)))),
     card(heading('Case timeline'), item.history.map(event => el('p', { className: 'timeline-entry' },
       el('strong', {}, caseStates[event.status] ?? event.status), el('small', {}, timestamp(event.at)), event.detail))));
 }
@@ -388,6 +433,10 @@ export function renderDetail(ctx, item) {
         label('Reserved inference tokens', formatNumber(value.guard.usedTokens)), label('Deployment expiration', timestamp(value.expiresAt)),
         label('Hosted unattended scheduling', value.deployed ? 'Verify in the Codex lifecycle runbook' : 'Local workspace')) :
         muted(item.error ?? 'Loading'));
+  }
+  if (item.type === 'live-case') {
+    const record = ctx.data.liveMail?.cases?.find(candidate => candidate.id === item.id);
+    return record ? caseDetails(ctx, record) : empty('This private case is unavailable.');
   }
   if (item.type === 'case') {
     const record = ctx.data.cases.find(candidate => candidate.id === item.id);

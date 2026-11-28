@@ -4,9 +4,10 @@ import { openStore } from './store.js';
 import { openCases } from './cases.js';
 import { processMailbox } from './worker.js';
 import { SyntheticEmail } from './email.js';
-import { cycleMs } from './guard.js';
+import { decisionRunner } from './research.js';
+import { cycleMs, liveOwnerId } from './guard.js';
 
-export function createAgent({ guard, dataDir, companies, classifier, hold, now = Date.now, deployed, onError }) {
+export function createAgent({ guard, dataDir, companies, classifier, live, hold, now = Date.now, deployed, onError }) {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const stores = new Map();
   const cases = new Map();
@@ -81,23 +82,39 @@ export function createAgent({ guard, dataDir, companies, classifier, hold, now =
         actionToken: companies.actionToken,
         subscription: (_company, listKey) => store.companySubscription(listKey)
       });
-      const needsAnotherCycle = await processMailbox({
-        store, provider, classifier, guard, job, signal, now, isCurrent, onPhase: setPhase
+      const ownerJob = job.id === liveOwnerId;
+      const check = () => {
+        signal.throwIfAborted();
+        if (guard.stopped() || !isCurrent()) throw new Error('Worker no longer authorized');
+      };
+      if (ownerJob && !live) {
+        succeeded = true;
+        return;
+      }
+      const needsAnotherCycle = (!ownerJob || store.checkpoint('day') === undefined) && await processMailbox({
+        store, provider, classifier, guard, job, signal, now, isCurrent,
+        liveAllowance: ownerJob ? 3 : job.day < 7 ? 2 : 0, observeOnly: ownerJob, onPhase: setPhase
       });
       const playback = guard.playback(job.id);
-      if (!guard.stopped() && isCurrent() && (!playback || job.day >= 7)) {
+      if (!guard.stopped() && isCurrent() && (ownerJob || !playback || job.day >= 7)) {
         setPhase('investigating');
         const caseStore = casesFor(job);
         const previous = new Map(caseStore.list().map(item => [item.id, item.history.length]));
-        await caseStore.advance({
-          profiles: store.snapshot().profiles, day: job.day, sessionId: job.id, generation: job.generation,
-          baseUrl: companies.baseUrl, actionToken: companies.actionToken, signal
-        });
+        const choose = decisionRunner({ classifier, guard, owner: job.id, signal, now, record(decision) {
+          store.record('classifier', 'TypeSafe supplied a structured decision', {
+            model: decision.model, latencyMs: decision.latencyMs, usage: decision.usage, source: decision.source
+          });
+        } });
+        const profiles = store.snapshot().profiles;
+        const context = { sessionId: job.id, generation: job.generation, baseUrl: ownerJob ? companies.liveBaseUrl : companies.baseUrl,
+          actionToken: companies.actionToken };
+        if (ownerJob) retry = await live.cycle({ cases: caseStore, store, context, profiles, day: job.day, choose, signal, check });
+        else await caseStore.advance({ ...context, profiles, day: job.day, signal, choose, check });
         for (const item of caseStore.list()) {
           for (const event of item.history.slice(previous.get(item.id) ?? 0)) {
             const authorized = ['awaiting-response', 'provider-reports-completion'].includes(event.status);
             store.record('privacy', `${item.company} · ${event.detail}`, {
-              caseId: item.id, company: item.company, status: event.status,
+              caseId: item.id, company: item.company, status: event.status, provenance: item.provenance, transport: item.transport,
               authorization: authorized ? 'You approved the exact privacy draft and follow-up scope' : 'Standing privacy mission'
             });
           }
@@ -112,14 +129,14 @@ export function createAgent({ guard, dataDir, companies, classifier, hold, now =
       } else if (!stopped.signal.aborted && !guard.stopped() && isCurrent()) {
         const attempts = Number(store.checkpoint('attempts') ?? 0) + 1;
         store.setCheckpoint('attempts', attempts);
-        if (attempts <= 2) retry = now() + 5000 * attempts;
+        if (attempts <= 2 && error.retryable !== false) retry = now() + (job.id === liveOwnerId ? 30_000 : 5000) * attempts;
         if (!retry) store.setCheckpoint('failed', 1);
         store.record('error', attempts <= 2 ? 'Worker interrupted. It will retry from its checkpoint.' :
           'Worker reached its retry limit. Review required.');
         if (!timeout.aborted) onError(error);
       }
     } finally {
-      if (!retry) store.setCheckpoint('attempts', 0);
+      if (!retry || succeeded) store.setCheckpoint('attempts', 0);
       guard.finishJob(lease, job, retry, succeeded);
       try {
         await maintainPlaybackHold();

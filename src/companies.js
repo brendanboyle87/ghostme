@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { request } from 'node:http';
+import { serveCompanySite } from './research.js';
 
 export const ONE_CLICK = 'List-Unsubscribe=One-Click';
 const COMPANY_PATH = '/internal/company/unsubscribe';
@@ -204,12 +205,13 @@ async function privacyRoute(req, res, url, actionToken, managePrivacy) {
   return reply(res, 409, 'unavailable');
 }
 
-export function createCompanyHandler({ actionToken, recordUnsubscribe, managePrivacy }) {
+export function createCompanyHandler({ actionToken, recordUnsubscribe, managePrivacy, businessInbox }) {
   if (!actionToken || typeof recordUnsubscribe !== 'function') throw new TypeError('Company action configuration is incomplete');
   return async (req, res) => {
     try {
       const url = URL.parse(req.url, 'http://127.0.0.1');
       if (!url) return reply(res, 404, 'not-found');
+      if (serveCompanySite(req, res, url, actionToken, businessInbox)) return;
       if (url.pathname !== COMPANY_PATH) return await privacyRoute(req, res, url, actionToken, managePrivacy);
       if (req.method !== 'POST') return reply(res, 405, 'method-not-allowed');
       const provided = url.searchParams.get('signature');

@@ -108,6 +108,19 @@ function parseClassification(response, latencyMs) {
     throw new ClassifierError('returned invalid typed answers');
   }
 
+  return {
+    category: category.choice,
+    confidence: category.confidence,
+    transactionalRisk: transactionalRisk.noul,
+    preferenceMatch: preferenceMatch.choice,
+    preferenceConfidence: preferenceMatch.confidence,
+    needsReview: needsReview.noul,
+    accountEvidence: accountEvidence.noul,
+    ...decisionTelemetry(response, latencyMs),
+  };
+}
+
+function decisionTelemetry(response, latencyMs) {
   const inputTokens = response.usage?.input_tokens;
   const outputTokens = response.usage?.output_tokens;
   if (!Number.isSafeInteger(inputTokens) || inputTokens < 0 ||
@@ -117,13 +130,6 @@ function parseClassification(response, latencyMs) {
   }
 
   return {
-    category: category.choice,
-    confidence: category.confidence,
-    transactionalRisk: transactionalRisk.noul,
-    preferenceMatch: preferenceMatch.choice,
-    preferenceConfidence: preferenceMatch.confidence,
-    needsReview: needsReview.noul,
-    accountEvidence: accountEvidence.noul,
     source: 'typesafe-sprites-connector',
     model: response.model,
     latencyMs,
@@ -198,8 +204,6 @@ export class TypeSafeClassifier {
   }
 
   async classify(profile, { signal } = {}) {
-    signal?.throwIfAborted();
-    const startedAt = performance.now();
     const request = {
       state: normalizeDecisionProfile(profile),
       questions: {
@@ -227,6 +231,23 @@ export class TypeSafeClassifier {
         },
       },
     };
+    const { payload, latencyMs } = await this.#ask(request, signal);
+    return parseClassification(payload, latencyMs);
+  }
+
+  async choose(state, criteria, instructions, { signal } = {}) {
+    const { payload, latencyMs } = await this.#ask({
+      state,
+      questions: { decision: { type: 'choice', criteria, instructions } },
+    }, signal);
+    const answer = payload.answers?.decision;
+    if (!choice(answer, criteria)) throw new ClassifierError('returned invalid typed decision');
+    return { choice: answer.choice, confidence: answer.confidence, ...decisionTelemetry(payload, latencyMs) };
+  }
+
+  async #ask(request, signal) {
+    signal?.throwIfAborted();
+    const startedAt = performance.now();
     let payload;
     try {
       payload = await this.#client.systemOne(request, { signal });
@@ -246,6 +267,6 @@ export class TypeSafeClassifier {
       throw new ClassifierError('request could not be prepared');
     }
     if (!payload || typeof payload !== 'object') throw new ClassifierError('returned invalid JSON');
-    return parseClassification(payload, Math.round(performance.now() - startedAt));
+    return { payload, latencyMs: Math.round(performance.now() - startedAt) };
   }
 }

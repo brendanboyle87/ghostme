@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { AgentMailProvider, AgentMailError, agentMailMetadata, mailtoUnsubscribe } from '../src/agentmail.js';
+import { readConfig, startApp } from '../src/server.js';
+import { interpretReply, procedureFrom } from '../src/research.js';
+
+const user = 'user@agentmail.example';
+const business = 'business@agentmail.example';
+const gateway = 'https://api.sprites.dev/v1/gateway/agentmail/fixture';
+
+test('AgentMail sends with stable idempotency and scopes read fallback to the requested message', async () => {
+  const requests = [];
+  const provider = new AgentMailProvider({ endpoint: gateway, async fetchImpl(url, options) {
+    requests.push({ url, ...options });
+    if (url.includes('/messages/') && options.method === 'GET') return Response.json({}, { status: 403 });
+    if (url.includes('/threads/')) return Response.json({ messages: [{ inbox_id: user, message_id: '<m=1@test.example>' }] });
+    return Response.json({ message_id: '<out@test.example>', thread_id: 'thread-1' });
+  } });
+  const options = { inbox: user, to: business, subject: 'Example', text: 'Test message', key: 'logical-operation' };
+  assert.equal((await provider.send(options)).threadId, 'thread-1');
+  await provider.send(options);
+  assert.equal(requests[0].headers['Idempotency-Key'], requests[1].headers['Idempotency-Key']);
+  assert.equal(requests[0].redirect, 'error');
+  assert.equal(requests[0].headers.Authorization, undefined);
+  const message = await provider.getMessage(user, '<m=1@test.example>', { thread: 'thread-1' });
+  assert.equal(message.inbox_id, user);
+  assert.match(requests[2].url, /%3D/);
+  await assert.rejects(provider.getMessage(business, '<m=1@test.example>', { thread: 'thread-1' }), AgentMailError);
+  await assert.rejects(provider.reply({ ...options, parent: {
+    inbox_id: user, from: business, to: [user], reply_to: ['stranger@else.example']
+  } }), /Unsafe reply envelope/);
+});
+
+test('mailto requires verified sender alignment, exact same-domain target and safe request parameters', () => {
+  const source = {
+    from: 'Updates <updates@news.example.com>', labels: ['received'],
+    authentication_results: { dmarc: 'pass', dmarc_domain: 'news.example.com' },
+    headers: { 'List-Unsubscribe': '<mailto:leave@news.example.com?subject=leave%20list&body=account%3D123>' }
+  };
+  const safe = agentMailMetadata(source);
+  assert.deepEqual(mailtoUnsubscribe(safe), { destination: 'leave@news.example.com', subject: 'leave list', text: 'account=123' });
+  assert.equal(mailtoUnsubscribe({ ...safe, aligned: false }), null);
+  assert.equal(mailtoUnsubscribe({ ...safe, unsubscribe: '<mailto:leave@wrong.example.com>' }), null);
+  assert.equal(mailtoUnsubscribe({ ...safe, unsubscribe: '<mailto:leave@news.example.com?bcc=other@example.com>' }), null);
+  assert.equal(mailtoUnsubscribe({ ...safe, unsubscribe: '<mailto:leave@news.example.com?subject=hello%0ABcc%3A+other>' }), null);
+  assert.equal(mailtoUnsubscribe({ ...safe, unsubscribe: '<mailto:leave@news.example.com?body=x&body=y>' }), null);
+});
+
+function inboxFixture(now) {
+  const mailbox = { [user]: [], [business]: [] };
+  const sent = [];
+  const known = new Map();
+  function deliver(from, to, subject, text, options = {}) {
+    const message_id = '<mock-' + (Object.values(mailbox).flat().length + 1) + '@mail.example>';
+    const timestamp = new Date(now() - 1).toISOString();
+    const message = {
+      inbox_id: to, labels: ['received'], from, to: [to], subject, extracted_text: text,
+      message_id, thread_id: options.thread ?? message_id, timestamp, in_reply_to: options.parent,
+      headers: options.headers ?? {}, authentication_results: { dkim: 'pass', dkim_domain: from.split('@').at(-1) }
+    };
+    if (mailbox[to]) mailbox[to].push(message);
+    return message;
+  }
+  async function send({ inbox, to, subject, text, key, parent }) {
+    if (known.has(key)) return known.get(key);
+    const delivery = deliver(inbox, to, subject, text, { thread: parent?.thread_id, parent: parent?.message_id });
+    sent.push({ inbox, to, subject, text });
+    const result = { messageId: delivery.message_id, threadId: delivery.thread_id, operation: parent ? 'reply' : 'send' };
+    known.set(key, result);
+    return result;
+  }
+  return {
+    sent, deliver,
+    async listMessages({ inbox, after, before }) {
+      return { messages: mailbox[inbox].filter(msg => msg.timestamp > after && msg.timestamp < before) };
+    },
+    async getMessage(inbox, id) { return mailbox[inbox].find(item => item.message_id === id); },
+    send,
+    reply: input => send({ ...input, subject: 'Re: ' + input.parent.subject })
+  };
+}
+
+test('owner worker persists an approval, processes threaded email, follows up, and isolates external mail and demo state', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'ghostme-agentmail-'));
+  let time = Date.UTC(2026, 10, 28);
+  const now = () => time;
+  const provider = inboxFixture(now);
+  const config = { ...readConfig({ PORT: '0', GHOSTME_DATA_DIR: directory, GHOSTME_PASSWORD: 'fixture-owner-password' }),
+    userInbox: user, businessInbox: business };
+  let app;
+  let origin;
+  const auth = 'Basic ' + Buffer.from('ghostme:' + config.password).toString('base64');
+  const boot = async () => {
+    app = await startApp({ config, now, mailProvider: provider, ownerEnv: {} });
+    origin = 'http://127.0.0.1:' + app.server.address().port;
+  };
+  const path = '/api/owner/agentmail';
+  const send = (body) => fetch(origin + path, { method: 'POST',
+    headers: { Authorization: auth, Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const status = () => fetch(origin + path, { headers: { Authorization: auth } }).then(response => response.json());
+  const tick = async (seconds = 20) => {
+    time += seconds * 1000;
+    assert.equal((await send({ action: 'poll' })).status, 202);
+    await app.agent.tick();
+  };
+  await boot();
+  t.after(async () => { await app.close(); rmSync(directory, { recursive: true, force: true }); });
+  assert.equal((await fetch(origin + path)).status, 401);
+  assert.equal((await send({ action: 'activate' })).status, 202);
+  await app.agent.tick();
+  const candidate = (await status()).cases.find(item => item.companyId === 'fittrack');
+  assert.equal(candidate.status, 'awaiting-approval');
+  assert.equal(candidate.payload.destination, business);
+  assert.equal(provider.sent.length, 0);
+  assert.equal((await send({ action: 'approve', id: candidate.id, digest: 'tampered' })).status, 409);
+  assert.equal((await send({ action: 'approve', id: candidate.id, digest: candidate.digest })).status, 202);
+  await app.agent.tick();
+  assert.equal(provider.sent.length, 1);
+  await app.close();
+  await boot();
+  await tick();
+  const acknowledgment = (await status()).cases.find(item => item.id === candidate.id);
+  assert.equal(acknowledgment.followUpDay, 7);
+  assert.equal(acknowledgment.messages[1].category, 'privacy-acknowledged');
+  provider.deliver('newsletter@news.example.com', user, 'Weekly newsletter', '', {
+    headers: { 'List-Id': '<weekly.news.example.com>', 'List-Unsubscribe': '<mailto:leave@news.example.com?subject=stop>' }
+  });
+  await tick();
+  const listing = (await status()).newsletters.find(item => item.sender === 'newsletter@news.example.com');
+  assert.equal(listing.canAuthorize, true);
+  assert.equal(provider.sent.length, 2);
+
+  assert.equal((await send({ action: 'advance' })).status, 202);
+  await app.agent.tick();
+  assert.equal(provider.sent.length, 3);
+  await tick();
+  const completed = (await status()).cases.find(item => item.id === candidate.id);
+  assert.equal(completed.status, 'provider-reports-completion');
+  assert.equal(completed.messages.length, 4);
+  assert.equal(provider.sent.length, 4);
+  assert.equal(provider.sent.some(item => ![user, business].includes(item.to)), false);
+  await tick();
+  assert.equal(provider.sent.length, 4);
+  assert.equal((await send({ action: 'unsubscribe', id: listing.id, destination: 'wrong@news.example.com' })).status, 409);
+  assert.equal((await send({ action: 'unsubscribe', id: listing.id, destination: listing.recipient })).status, 202);
+  await app.agent.tick();
+  assert.equal(provider.sent.length, 5);
+  assert.equal((await status()).newsletters.find(item => item.id === listing.id).status, 'monitoring');
+});
+
+test('research extracts exact values and escalates unclear or consequential evidence', async () => {
+  const email = procedureFrom('<p>Personal data deletion. Email our privacy team. Include your account name. Send from the address registered to the account.</p><a href="mailto:privacy@fixture.example">Contact</a><time datetime="P7D">7 days</time>');
+  assert.equal(email.choice, 'email');
+  assert.equal(email.email, 'privacy@fixture.example');
+  assert.equal(email.days, 7);
+  assert.equal(procedureFrom('<p>Personal data deletion. Contact us.</p>').choice, 'unknown');
+  assert.equal(procedureFrom('<p>Personal data deletion. You must pass identity verification before submission.</p>').choice, 'verification');
+  assert.equal((await interpretReply('Please verify your identity')).category, 'identity-required');
+  assert.equal((await interpretReply('We received your deletion request. Please verify your identity.')).category, 'ambiguous');
+  const conflicting = await interpretReply('We received your deletion request.', async () => ({ choice: 'deletion-reported', confidence: 0.99, source: 'fixture' }));
+  assert.equal(conflicting.category, 'ambiguous');
+});

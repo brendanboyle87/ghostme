@@ -12,7 +12,7 @@ function hash(value) {
   return createHash('sha256').update(value).digest('hex');
 }
 
-function evidence(message) {
+export function evidence(message) {
   const subject = String(message.subject ?? '').slice(0, 256);
   const signals = [];
   if (message.registrationHint || /\b(?:verify your email|welcome to your account|account (?:created|activated)|registration confirm)/i.test(subject)) signals.push('registration');
@@ -102,7 +102,7 @@ function policy(profile, group, decision, store) {
 
 export async function processMailbox({
   store, provider, classifier = null, guard, job, signal, now = Date.now, liveAllowance = 8,
-  isCurrent = () => true, synthetic = true, onPhase = () => {}
+  isCurrent = () => true, synthetic = true, observeOnly = false, onPhase = () => {}
 }) {
   function check() {
     signal.throwIfAborted();
@@ -164,9 +164,10 @@ export async function processMailbox({
       description: group.description, listIdentity: group.listKey.startsWith('list:') ? group.listKey.split(':').at(-1) : null,
       messages: group.messages, unreadRatio: profile.currentUnreadRatio, starredMessages: group.starred,
       first: group.first, last: group.last, preference: profile.explicitMailingListOverride ?? profile.explicitCategoryPreference,
-      registration: profile.registrationEvidence, protected: profile.protectedSender, status: status ?? 'observed', reason
+      provenance: synthetic ? 'synthetic-history' : 'connected-metadata', registration: profile.registrationEvidence, protected: profile.protectedSender, status: status ?? 'observed', reason
     };
     store.putProfile(group.id, fingerprint, data, decision);
+    if (observeOnly) continue;
     if (status && (status !== 'manual' || store.actionStatus(group.id) === 'review')) store.addAction({
       id: group.id, message: group.messageId, sender: group.sender, domain: group.domain,
       label: group.name, status: status === 'manual' ? 'kept' : status, reason, eligible, reviewKind
@@ -181,7 +182,7 @@ export async function processMailbox({
 
   if (added) store.record(previousDay === -1 ? 'discovery' : 'monitoring',
     `${added.toLocaleString('en-US')} ${previousDay === -1 ? 'messages scanned' : 'new messages evaluated'}. GhostMe used mailbox metadata.`,
-    { messages: added, profiles: groups.length, day: job.day });
+    { messages: added, profiles: groups.length, day: job.day, provenance: synthetic ? 'synthetic-history' : 'connected-metadata' });
 
   const pendingActions = store.queued();
   if (pendingActions.length) onPhase('cleaning');

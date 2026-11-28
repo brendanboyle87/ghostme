@@ -97,7 +97,7 @@ test('the agent-first workspace handles routine work, decisions, privacy approva
     await page.getByRole('button', { name: 'Fast-forward' }).click();
     await expect(day(page)).toHaveText('Day 7 of 30');
     await page.getByRole('button', { name: /FitTrack/ }).click();
-    await expect(dialog(page).getByText(/fittrack.example\/privacy\/delete/)).toBeVisible();
+    await expect(dialog(page).getByText('privacy@fittrack.example', { exact: true })).toBeVisible();
     if (capture) await page.screenshot({ path: 'docs/ghostme-privacy-review.png' });
     await dialog(page).getByRole('button', { name: 'Approve exact request' }).click();
     await expect(dialog(page).getByText('Company acknowledged request', { exact: false }).first()).toBeVisible();

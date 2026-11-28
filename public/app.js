@@ -134,7 +134,7 @@ function draw() {
     restoreControl($('view'), previous);
   }
   if (currentItem && drawer.open) {
-    const key = JSON.stringify([currentItem, data.day, data.actions, data.profiles, data.cases, data.events]);
+    const key = JSON.stringify([currentItem, data.day, data.actions, data.profiles, data.cases, data.events, data.liveMail]);
     if (key !== lastDrawer) {
       lastDrawer = key;
       const previous = focusedControl($('drawer-body'));
@@ -178,13 +178,17 @@ function scheduleRefresh() {
   const pending = (data.agentPhase !== 'paused' && ['playing', 'finishing'].includes(data.playback?.state)) ||
     ['queued', 'initializing', 'discovering', 'evaluating', 'cleaning', 'investigating'].includes(data.agentPhase) ||
     (data.nextDue && data.nextDue - Date.now() < 3_000);
-  if (pending) refreshTimer = setTimeout(() => void refresh(), Math.max(2_300, refreshAfter - Date.now()));
+  if (pending || (data.liveMail?.activated && !data.liveMail.paused)) refreshTimer = setTimeout(() => void refresh(), Math.max(2_300, refreshAfter - Date.now()));
 }
 
 async function refresh() {
   const request = ++requestNumber;
   try {
     const snapshot = await api('/api/status');
+    if (snapshot.workspace?.liveMail) {
+      try { snapshot.liveMail = await api('/api/owner/agentmail'); }
+      catch { snapshot.liveMail = { configured: true, error: true }; }
+    }
     if (request !== requestNumber) return;
     if (refreshAfter) notice('');
     refreshAfter = 0;

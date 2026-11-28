@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { assessBilling, management, validateTarget, verifySprite } from './lifecycle.mjs';
+import { emailAddress } from '../src/agentmail.js';
 import { deploymentExpiration } from '../src/guard.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -19,7 +20,7 @@ const files = Object.freeze([
   'package.json', 'package-lock.json',
   'public/app.js', 'public/views.js', 'public/index.html', 'public/styles.css',
   'scripts/runtime-control.mjs',
-  'src/agent.js', 'src/cases.js', 'src/classifier.js', 'src/companies.js', 'src/email.js',
+  'src/agentmail.js', 'src/live.js', 'src/research.js', 'src/agent.js', 'src/cases.js', 'src/classifier.js', 'src/companies.js', 'src/email.js',
   'src/gmail.js', 'src/gmail-owner.js', 'src/guard.js', 'src/server.js', 'src/sprite-hold.js', 'src/store.js', 'src/worker.js'
 ]);
 const actions = new Set(['package', 'preflight', 'create', 'install', 'verify']);
@@ -32,8 +33,10 @@ function execute(bin, args, label, { deadline = Infinity, cwd, env } = {}) {
   try {
     return execFileSync(bin, args, { encoding: 'utf8', timeout: Math.min(available, 150_000),
       killSignal: 'SIGKILL', maxBuffer: 1_048_576, cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
-  } catch {
-    throw new Error(`${label} failed. Review the documented command and authenticated Sprite status.`);
+  } catch (error) {
+    const transient = error.code === 'ETIMEDOUT' || [6, 7, 28, 35, 52, 55, 56].includes(error.status);
+    const reason = error.code === 'ETIMEDOUT' ? 'timed out' : Number.isSafeInteger(error.status) ? `failed (exit ${error.status})` : 'failed';
+    throw Object.assign(new Error(`${label} ${reason}. Review the documented command and authenticated Sprite status.`), { transient });
   }
 }
 
@@ -181,16 +184,29 @@ if (!response.ok) process.exit(1);
 const payload = await response.json();
 if (!payload || typeof payload !== 'object') process.exit(1);`;
 
-function runtimeEnvironment({ password, endpoint, appOrigin, limit }) {
+function runtimeEnvironment({ password, endpoint, appOrigin, limit, approval }) {
   return ['GHOSTME_SPRITE=1', 'GHOSTME_PUBLIC_DEMO=0', `PORT=${port}`, `GHOSTME_RUNTIME_DIR=${runtime}`,
     `GHOSTME_ORIGIN=${appOrigin}`, `DEPLOYMENT_EXPIRES_AT=${deploymentExpiration}`, `FLY_ESTIMATED_USAGE_LIMIT_USD=${limit}`,
-    `GHOSTME_TYPESAFE_ENDPOINT=${endpoint}`, `GHOSTME_PASSWORD=${password}`, ''].join('\n');
+    `GHOSTME_TYPESAFE_ENDPOINT=${endpoint}`, `GHOSTME_PASSWORD=${password}`,
+    ...(approval.agentMailEndpoint ? [
+      `GHOSTME_AGENTMAIL_ENDPOINT=${approval.agentMailEndpoint}`, `GHOSTME_AGENTMAIL_USER_INBOX=${approval.agentMailUserInbox}`,
+      `GHOSTME_AGENTMAIL_BUSINESS_INBOX=${approval.agentMailBusinessInbox}`
+    ] : []), ''].join('\n');
 }
 
 export async function runDeployment(action, { target, approval, observation, state, receipt, api, call, record, temporary, now, request = fetch }) {
-  const pinned = () => api.target().then(sprite => verifySprite(target, sprite));
+  async function read(operation) {
+    for (let attempt = 0; ; attempt++) {
+      try { return await operation(); }
+      catch (error) {
+        if (attempt >= 2 || (!error.transient && error.status !== 429 && !(error.status >= 500))) throw error;
+        await delay(500 * (attempt + 1));
+      }
+    }
+  }
+  const pinned = () => read(() => api.target()).then(sprite => verifySprite(target, sprite));
   const config = target;
-  const inventory = await api.inventory();
+  const inventory = await read(() => api.inventory());
   if (action === 'preflight') {
     const sprite = config.spriteId ? await pinned() : null;
     return { status: 'read-only', inventory, billing: assessBilling(observation, config, now),
@@ -200,7 +216,7 @@ export async function runDeployment(action, { target, approval, observation, sta
     if (!config.spriteId) throw new Error('Bind the exact approved Sprite before verification');
     const sprite = await pinned();
     const appOrigin = assurePrivate(sprite);
-    const observedService = await api.service();
+    const observedService = await read(() => api.service());
     await signedAccessCheck(appOrigin, request);
     return { status: 'private-access-verified', id: sprite.id, inventory,
       serviceRunning: observedService.name === service && observedService.http_port === port && observedService.state?.status === 'running' };
@@ -235,8 +251,15 @@ export async function runDeployment(action, { target, approval, observation, sta
   if (approval.typeSafeApproved !== true || !connectorPattern.test(approval.typeSafeEndpoint ?? '')) {
     throw new Error('Approve TypeSafe usage and record the official Sprite gateway base URL before installing');
   }
+  if (approval.agentMailEndpoint && (!/^https:\/\/api\.sprites\.dev\/v1\/gateway\/agentmail\/[\w-]{1,128}$/.test(approval.agentMailEndpoint) ||
+      !approval.agentMailUserInbox || !approval.agentMailBusinessInbox ||
+      emailAddress(approval.agentMailUserInbox) !== approval.agentMailUserInbox ||
+      emailAddress(approval.agentMailBusinessInbox) !== approval.agentMailBusinessInbox ||
+      approval.agentMailUserInbox === approval.agentMailBusinessInbox)) {
+    throw new Error('Configure the AgentMail gateway and two verified, distinct inboxes before installing');
+  }
   try {
-    await api.service();
+    await read(() => api.service());
     throw new Error('The service already exists. Verify it with the read-only command before attempting further changes.');
   } catch (error) { if (error.status !== 404) throw error; }
 
@@ -245,12 +268,10 @@ export async function runDeployment(action, { target, approval, observation, sta
   const packageInfo = createArchive(root, localArchive);
   const password = readPassword();
   const before = await pinned();
-  if (before.url_settings?.auth !== 'sprite') throw new Error('Restore provider URL authentication and verify the private target before installation');
-  await api.privateUrl();
-  const appOrigin = assurePrivate(await pinned());
+  const appOrigin = assurePrivate(before);
   await signedAccessCheck(appOrigin, request);
   writeFileSync(localConfig, runtimeEnvironment({ password, appOrigin, endpoint: approval.typeSafeEndpoint,
-    limit: budget.limitUsd }), { mode: 0o600, flag: 'wx' });
+    limit: budget.limitUsd, approval }), { mode: 0o600, flag: 'wx' });
 
   const stage = `${runtime}/deploy-${randomUUID()}`;
   const remote = async (args, label, directory) => {
@@ -260,7 +281,9 @@ export async function runDeployment(action, { target, approval, observation, sta
   await remote(['sh', '-c', 'set -eu; umask 077; test "$HOME" = /home/sprite; test ! -L "$1"; test ! -e "$1/shutdown.json"; mkdir -p "$1"; chmod 700 "$1"; mkdir "$2"',
     'sh', runtime, stage], 'Prepare owner-only staging directory');
   await pinned();
-  await cli(['file', 'push', ...scopeTo(config), localArchive, localConfig, `${stage}/`], 'Upload the allowlisted package and owner-only environment');
+  await cli(['file', 'push', ...scopeTo(config), localArchive, `${stage}/archive.tgz`], 'Upload the allowlisted package');
+  await pinned();
+  await cli(['file', 'push', ...scopeTo(config), localConfig, `${stage}/ghostme.env`], 'Upload the owner-only environment');
   await remote(['sh', '-c', installScript, 'sh', config.remoteProjectDir, runtime, stage,
     packageInfo.archiveSha256, packageInfo.sourceSha256], 'Install lockfile production dependencies');
   const nodePath = (await remote(['sh', '-c', 'command -v node'], 'Identify Sprite Node executable')).trim();
@@ -291,7 +314,7 @@ export async function runDeployment(action, { target, approval, observation, sta
     // A timed-out create may have registered the service. Inspect before stopping it.
     try {
       await pinned();
-      const observedService = await api.service();
+      const observedService = await read(() => api.service());
       if (observedService.name !== service || observedService.http_port !== port || observedService.cmd !== nodePath ||
           JSON.stringify(observedService.args) !== JSON.stringify([envArg, 'src/server.js'])) {
         throw new Error('Service identity differs');

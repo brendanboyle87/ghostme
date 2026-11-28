@@ -1,43 +1,27 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { requestPrivacyOperation } from './companies.js';
+import { companySites, investigateCompany, interpretReply } from './research.js';
 
 const dayMs = 86_400_000;
 const demoAnchor = Date.UTC(2026, 10, 27, 15);
 const responseDelay = 7;
 const digestFor = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
-const policies = Object.freeze({
-  fittrack: Object.freeze({
-    company: 'FitTrack',
-    source: 'https://fittrack.example/privacy',
-    destination: 'https://fittrack.example/privacy/delete',
-    instructions: 'Request deletion through the privacy request endpoint for this fictional account.',
-    identifiers: ['Alex Morgan', 'alex@ghostme.example'],
-    consequences: ['Saved workout history is removed in the simulation', 'Account closure requires a separate request'],
-    verification: 'The simulated company responds through its case status endpoint.',
-  }),
-  'wander-club': Object.freeze({
-    company: 'Wander Club',
-    source: 'https://wander-club.example/privacy',
-    instructions: 'Review the balance and redeem any remaining rewards before choosing how to proceed.',
-    consequences: ['Rewards and reservations may be affected when a membership closes'],
-    verification: 'Review requires the account owner.',
-  }),
-});
+const provenance = 'synthetic-history';
+const liveTransport = 'agentmail-controlled';
 
-export function simulatedPrivacyPolicy(companyId) {
-  return Object.hasOwn(policies, companyId) ? structuredClone(policies[companyId]) : null;
-}
-
-function draftFor(policy) {
+function draftFor(policy, correspondence) {
+  const text = 'Please delete the personal data associated with this simulated account. If anything must be retained or verified, please explain through the existing account channel.';
   return {
     destination: policy.destination,
     requestType: 'personal-data-deletion',
-    text: 'Please delete the personal data associated with this simulated account. If anything must be retained or verified, please explain through the existing account channel.',
+    text: correspondence ? `${text}\n\nAccount name: Alex Morgan\nCase: ${correspondence.reference}` : text,
+    ...(correspondence && { subject: `FitTrack data deletion · ${correspondence.reference}` }),
     identifiers: policy.identifiers,
     consequences: policy.consequences,
-    authorizedFollowUp: { maxAttempts: 0 },
+    authorizedFollowUp: { maxAttempts: correspondence ? 1 : 0,
+      ...(correspondence && { afterDays: policy.processingDays, text: `Please share the status of this simulated FitTrack personal data deletion request.\n\nCase: ${correspondence.reference}` }) },
   };
 }
 
@@ -130,8 +114,8 @@ export function openCases(filename, { now = Date.now } = {}) {
     });
   }
 
-  function discover(profiles, day) {
-    for (const companyId of Object.keys(policies)) {
+  function discover(profiles, day, live) {
+    for (const companyId of Object.keys(companySites)) {
       const related = profiles.filter(profile => profile.domain === `${companyId}.example`);
       if (!related.some(profile => profile.registration)) continue;
       const dates = related.map(profile => profile.last).filter(Number.isFinite);
@@ -139,14 +123,16 @@ export function openCases(filename, { now = Date.now } = {}) {
       if (companyId === 'fittrack' && (!lastContact || demoAnchor + day * dayMs - lastContact < 365 * dayMs)) continue;
       const id = `${companyId}-case`;
       const details = {
-        lastContact,
+        lastContact, provenance,
+        transport: live ? liveTransport : 'simulated',
+        ...(live && { correspondence: { reference: 'GM-' + randomBytes(10).toString('hex').toUpperCase() }, messages: [] }),
         evidence: ['An account registration message was observed in Alex Morgan’s synthetic mailbox.'],
         uncertainty: 'Email history cannot establish whether the account is still in use.',
         nextAction: 'Investigate the simulated company privacy policy.',
       };
       atomic(() => {
         const created = db.prepare('INSERT OR IGNORE INTO privacy_cases (id,company_id,company,status,details) VALUES (?,?,?,?,?)')
-          .run(id, companyId, policies[companyId].company, 'candidate-identified', JSON.stringify(details));
+          .run(id, companyId, companySites[companyId].name, 'candidate-identified', JSON.stringify(details));
         if (created.changes) writeHistory(id, 'candidate-identified', 'Registration evidence identified a possible account.');
       });
     }
@@ -155,7 +141,7 @@ export function openCases(filename, { now = Date.now } = {}) {
   function companyOperation(action) {
     const row = get(action.caseId);
     if (!row || row.company_id !== action.companyId) return { status: 'unavailable' };
-    if (action.operation === 'policy') return { status: 'policy', data: simulatedPrivacyPolicy(row.company_id) };
+    if (row.details.transport === liveTransport) return { status: 'unavailable' };
     if (row.company_id !== 'fittrack' || action.digest !== row.approved_digest) return { status: 'unavailable' };
     return atomic(() => {
       const prior = db.prepare('SELECT * FROM company_privacy WHERE case_id=?').get(action.caseId);
@@ -178,31 +164,35 @@ export function openCases(filename, { now = Date.now } = {}) {
     });
   }
 
-  async function advance({ profiles, day, sessionId, generation, baseUrl, actionToken, signal }) {
+  async function advance({ profiles, day, sessionId, generation, baseUrl, actionToken, signal, choose, live, check = () => {} }) {
     signal?.throwIfAborted();
-    discover(profiles, day);
+    discover(profiles, day, live);
     for (const { id } of list()) {
       signal?.throwIfAborted();
+      check();
       let row = get(id);
       const context = { baseUrl, actionToken, sessionId, generation, day, companyId: row.company_id, caseId: id, signal };
       if (['candidate-identified', 'research-pending'].includes(row.status)) {
         if (row.status === 'candidate-identified') {
-          transition(row, 'research-pending', {}, 'Agent started research through the controlled company endpoint.');
+          transition(row, 'research-pending', {}, 'Agent opened the fictional company website and inspected its navigation.');
           row = get(id);
         }
-        const result = await requestPrivacyOperation({ ...context, operation: 'policy', digest: '-' });
+        const policy = await investigateCompany({ ...context, choose, check });
         signal?.throwIfAborted();
-        const policy = result.status === 'policy' && result.data;
-        const expectedPolicy = policies[row.company_id];
-        if (!policy || digestFor(policy) !== digestFor(expectedPolicy)) continue;
-        if (row.company_id === 'wander-club') {
-          transition(row, 'manual-intervention', { policy, nextAction: 'The account owner must review rewards and reservations.' },
-            'Remaining rewards may be valuable. GhostMe escalated this account to the owner.');
+        check();
+        if (policy?.mechanism !== 'email' || policy.identifiers.length !== 2 ||
+            (live && (policy.destination !== live.businessInbox || !policy.processingDays))) {
+          transition(row, 'manual-intervention', { policy, nextAction: policy?.mechanism === 'portal' ?
+            'The account owner must review rewards and sign in to the membership portal.' :
+            'Review the sources and confirm a supported deletion procedure.' },
+            'The published procedure requires owner review. GhostMe took no action.');
         } else {
-          const payload = draftFor(policy);
+          const payload = draftFor(policy, row.details.correspondence);
           transition(row, 'awaiting-approval', { policy, payload, digest: digestFor(payload), nextAction: 'Review and approve this exact deletion request.' },
-            'Retrieved the simulated privacy policy and prepared a draft.');
+            'GhostMe retrieved the published deletion procedure and prepared a draft.');
         }
+      } else if (live) {
+        await advanceLive(row, day, live, signal, check);
       } else if (row.status === 'approved') {
         if (row.submission_attempts >= 3) {
           transition(row, 'manual-intervention', { nextAction: 'Check the simulated company for a prior submission.' },
@@ -210,22 +200,116 @@ export function openCases(filename, { now = Date.now } = {}) {
           continue;
         }
         db.prepare('UPDATE privacy_cases SET submission_attempts=submission_attempts+1 WHERE id=?').run(id);
+        check();
         const result = await requestPrivacyOperation({ ...context, operation: 'submit', digest: row.approved_digest, payload: row.details.payload });
         signal?.throwIfAborted();
         if (result.status === 'received' && typeof result.data?.reference === 'string' && Number.isSafeInteger(result.data.dueDay)) {
-          transition(row, 'awaiting-response', { submission: result.data, nextAction: 'Agent will check the simulated case response.' },
+          const text = 'We received your personal data deletion request.';
+          const interpretation = await interpretReply(text, choose);
+          transition(row, 'awaiting-response', { submission: result.data, messages: [
+            { direction: 'outbound', at: now(), text: row.details.payload.text, transport: 'simulated' },
+            { direction: 'inbound', at: now(), text, transport: 'simulated', ...interpretation }
+          ], nextAction: 'Agent will check the simulated case response.' },
             'Controlled company confirmed receipt of the approved deletion request.');
         }
       } else if (row.status === 'awaiting-response' && day >= row.details.submission.dueDay) {
         const result = await requestPrivacyOperation({ ...context, operation: 'status', digest: row.approved_digest });
         signal?.throwIfAborted();
         if (result.status === 'reported-complete' && result.data?.reference === row.details.submission.reference) {
-          transition(row, 'provider-reports-completion', { response: result.data, nextAction: 'No additional action scheduled.' },
+          const text = 'We completed deletion of the simulated account’s stored personal data.';
+          const interpretation = await interpretReply(text, choose);
+          if (interpretation.category !== 'deletion-reported') {
+            transition(row, 'manual-intervention', { nextAction: 'Review the simulated company’s response.' },
+              'GhostMe could not confidently interpret the response.');
+            continue;
+          }
+          transition(row, 'provider-reports-completion', { response: result.data, messages: [...(row.details.messages ?? []),
+            { direction: 'inbound', at: now(), text, transport: 'simulated', ...interpretation }
+          ], nextAction: 'No additional action scheduled.' },
             'The simulated company reported completion. No independent deletion verification was performed.');
         }
       }
     }
   }
 
-  return { list, approve, decline, keepAccount, advance, companyOperation, close: () => db.close() };
+  async function advanceLive(row, day, live, signal, check) {
+    const { payload, correspondence, messages } = row.details;
+    if (!payload || row.approved_digest !== digestFor(payload) || payload.destination !== live.businessInbox) return;
+    const initial = row.status === 'approved';
+    const followUp = row.status === 'awaiting-response' && Number.isSafeInteger(row.details.followUpDay) && row.details.followUpDay <= day && !row.details.followedUp;
+    if (!initial && !followUp) return;
+    const kind = initial ? 'initial' : 'follow-up';
+    const text = initial ? payload.text : payload.authorizedFollowUp.text;
+    if (!text || (!initial && payload.authorizedFollowUp.maxAttempts !== 1)) return;
+    const attempt = row.details.deliveryAttempt?.kind === kind ? row.details.deliveryAttempt : { started: now(), tries: 0, kind };
+    if (attempt.next > now()) return;
+    if (attempt.tries >= 3 || now() - attempt.started > 12 * 60 * 60_000) {
+      transition(row, 'manual-intervention', { nextAction: 'Verify the transport outcome before sending again.' },
+        'GhostMe stopped retrying an unconfirmed email transmission.');
+      return;
+    }
+    const deliveryAttempt = { ...attempt, tries: attempt.tries + 1, next: now() + 30_000 };
+    db.prepare('UPDATE privacy_cases SET details=? WHERE id=?').run(JSON.stringify({ ...row.details, deliveryAttempt }), row.id);
+    row = get(row.id);
+    try {
+      check();
+      const sent = await live.send({
+        to: payload.destination, subject: payload.subject, text,
+        key: correspondence.reference + ':' + kind, parent: initial ? null : row.details.acknowledgment, signal
+      });
+      const outbound = { direction: 'outbound', at: now(), text, transport: liveTransport, ...sent };
+      transition(row, 'awaiting-response', {
+        messages: [...messages, outbound], followedUp: !initial, deliveryAttempt: null,
+        nextAction: initial ? 'Wait for FitTrack’s acknowledgment.' : 'Wait for FitTrack’s response to the authorized follow-up.',
+        ...(initial ? { submission: { reference: correspondence.reference, at: now() } } : { followUpSentAt: now() })
+      }, initial ? 'Submitted the approved request through AgentMail.' : 'Sent the authorized follow-up through AgentMail.');
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (error.status && !error.retryable) {
+        transition(row, 'manual-intervention', { nextAction: 'Check the AgentMail connector permissions and request delivery.' },
+          `AgentMail could not submit the approved email (HTTP ${error.status}).`);
+      }
+    }
+  }
+
+  async function receiveLive(message, { day, choose, check }) {
+    if (message.provenance !== liveTransport) return false;
+    const references = [...new Set(String(message.subject ?? '').match(/\bGM-[A-F0-9]{20}\b/g) ?? [])];
+    if (references.length !== 1) return false;
+    const item = list().find(item => item.correspondence?.reference === references[0]);
+    if (!item || item.status !== 'awaiting-response') return false;
+    if (item.messages.some(entry => entry.messageId === message.message_id)) return true;
+    const outbound = item.messages.filter(entry => entry.direction === 'outbound');
+    const related = outbound.some(entry => entry.threadId === message.thread_id || entry.messageId === message.in_reply_to ||
+      message.references?.includes(entry.messageId));
+    // The case reference is unguessable and is accepted only from the authenticated controlled mailbox.
+    const interpretation = await interpretReply(message.content, choose);
+    check();
+    if (!related && interpretation.references.join() !== item.correspondence.reference) return false;
+    const row = get(item.id);
+    if (row.status !== 'awaiting-response' || row.details.messages.some(entry => entry.messageId === message.message_id)) return true;
+    const entry = { direction: 'inbound', at: now(), text: message.content, transport: liveTransport,
+      messageId: message.message_id, threadId: message.thread_id, ...interpretation };
+    const details = { messages: [...row.details.messages, entry] };
+    const category = interpretation.category;
+    if (category === 'privacy-acknowledged' || category === 'processing') {
+      const days = interpretation.processingDays;
+      const followUpDay = row.details.followUpDay ?? (days ? day + Math.max(days, row.details.payload.authorizedFollowUp.afterDays) : null);
+      transition(row, 'awaiting-response', { ...details, ...(followUpDay !== null && { followUpDay }),
+        acknowledgment: { message_id: message.message_id, thread_id: message.thread_id },
+        nextAction: followUpDay !== null ? 'Follow up within the approved fictional-company scope.' : 'Wait for a processing estimate.'
+      }, 'Interpreted FitTrack’s acknowledgment received through AgentMail.');
+    } else if (category === 'deletion-reported') {
+      transition(row, 'provider-reports-completion', { ...details,
+        response: { reference: item.correspondence.reference, note: 'FitTrack reports completing deletion for the simulated account.' },
+        nextAction: 'No additional action scheduled.'
+      }, 'FitTrack reported simulated deletion completion through AgentMail.');
+    } else {
+      transition(row, 'manual-intervention', { ...details, nextAction: 'Review the company response before taking further action.' },
+        'The company’s response requires owner review.');
+    }
+    return true;
+  }
+
+  return { list, approve, decline, keepAccount, advance, receiveLive, companyOperation, close: () => db.close() };
 }

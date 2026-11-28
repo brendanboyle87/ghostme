@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 export const deploymentExpiration = '2026-12-02T05:05:00Z';
 export const dayMs = 86_400_000;
 export const cycleMs = 5 * 60_000;
+export const liveOwnerId = 'owner-agentmail';
 const recurringJobMs = 6 * 60 * 60_000;
 const usdPrecision = 1_000_000;
 const coldStoragePerHour = 0.000027;
@@ -13,8 +14,8 @@ const hotHour = 0.0385 + 4 * 0.021875 + 0.000683;
 const spendMarginUsd = 0.15;
 
 const caps = Object.freeze({
-  session: { requests: 96, advance: 120, resets: 2, cycles: 48, inferences: 16, tokens: 40_960 },
-  global: { requests: 1536, advance: 1200, resets: 48, cycles: 256, inferences: 96, tokens: 245_760 }
+  session: { requests: 96, advance: 120, resets: 2, cycles: 48, inferences: 16, tokens: 40_960, mailRequests: 160, mailSends: 18 },
+  global: { requests: 1536, advance: 1200, resets: 48, cycles: 256, inferences: 96, tokens: 245_760, mailRequests: 180, mailSends: 20 }
 });
 const maxSessions = 24;
 const playbackDays = [1, 4, 7, 12, 21, 30];
@@ -196,6 +197,27 @@ export function openGuard(filename, {
           bucket = excluded.bucket RETURNING count`);
         const globallyAccepted = meter.get('*', bucket).count <= 180;
         return globallyAccepted && (!id || meter.get(id, bucket).count <= 40);
+      });
+    },
+    enableLiveOwner() {
+      return transaction(() => {
+        if (stopped()) return false;
+        const time = now();
+        const expires = Number.isSafeInteger(expiresAt) ? expiresAt : Number.MAX_SAFE_INTEGER;
+        return Boolean(db.prepare('INSERT OR IGNORE INTO visits (id,created,expires,due,followup) VALUES (?,?,?,?,0)')
+          .run(liveOwnerId, time, expires, time).changes || visit.get(liveOwnerId, time));
+      });
+    },
+    requestLiveCycle({ days = 0, earliest = now() } = {}) {
+      return transaction(() => {
+        if (stopped() || !Number.isSafeInteger(days) || days < 0 || days > 7) return false;
+        const current = visit.get(liveOwnerId, now());
+        if (!current || current.agent_paused || current.day + days > 30 ||
+            (days > 0 && !reserveInside(liveOwnerId, { advance: days }))) return false;
+        const due = Math.max(now(), earliest);
+        db.prepare('UPDATE visits SET day = day + ?, due = ? WHERE id = ?')
+          .run(days, current.due ? Math.min(current.due, due) : due, liveOwnerId);
+        return true;
       });
     },
     openVisit({ playback = false } = {}) {

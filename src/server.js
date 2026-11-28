@@ -5,11 +5,13 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { preferenceDefaults } from './store.js';
-import { openGuard, deploymentExpiration } from './guard.js';
+import { openGuard, deploymentExpiration, liveOwnerId } from './guard.js';
 import { createCompanyHandler } from './companies.js';
 import { createGmailOwner } from './gmail-owner.js';
 import { TypeSafeClassifier } from './classifier.js';
 import { createAgent } from './agent.js';
+import { AgentMailProvider, emailAddress } from './agentmail.js';
+import { createLiveRuntime } from './live.js';
 import { createSpriteHold } from './sprite-hold.js';
 
 const staticRoot = new URL('../public/', import.meta.url);
@@ -34,6 +36,9 @@ export function readConfig(env = process.env) {
   const deployed = env.GHOSTME_SPRITE === '1';
   const publicDemo = env.GHOSTME_PUBLIC_DEMO === '1';
   const endpoint = env.GHOSTME_TYPESAFE_ENDPOINT ?? '';
+  const mailEndpoint = env.GHOSTME_AGENTMAIL_ENDPOINT ?? '';
+  const userInbox = env.GHOSTME_AGENTMAIL_USER_INBOX ?? '';
+  const businessInbox = env.GHOSTME_AGENTMAIL_BUSINESS_INBOX ?? '';
   const password = env.GHOSTME_PASSWORD ?? '';
   const date = env.DEPLOYMENT_EXPIRES_AT ?? (deployed ? deploymentExpiration : null);
   const expiresAt = date ? Date.parse(date) : Infinity;
@@ -45,6 +50,10 @@ export function readConfig(env = process.env) {
   if (deployed && (password.length < 24 || !Number.isFinite(expiresAt))) {
     throw new Error('Private Sprite deployments require an access password and expiration');
   }
+  if (mailEndpoint && (!deployed || publicDemo || emailAddress(userInbox) !== userInbox ||
+      emailAddress(businessInbox) !== businessInbox || userInbox === businessInbox)) {
+    throw new Error('AgentMail requires an expiring private Sprite and two distinct inboxes');
+  }
   const origins = new Set();
   if (env.GHOSTME_ORIGIN) {
     const origin = new URL(env.GHOSTME_ORIGIN);
@@ -54,7 +63,7 @@ export function readConfig(env = process.env) {
   if (publicDemo && (!deployed || !origins.size)) throw new Error('A public demo requires an explicit hosted origin');
   const runtimeDir = deployed ? (env.GHOSTME_RUNTIME_DIR ?? join(homedir(), 'ghostme-runtime')) : null;
   return {
-    deployed, publicDemo, endpoint, password, origins, expiresAt, flyLimit, runtimeDir,
+    deployed, publicDemo, endpoint, mailEndpoint, userInbox, businessInbox, password, origins, expiresAt, flyLimit, runtimeDir,
     port: integer(env.PORT, deployed ? 8080 : 3000, 0, 65535),
     dataDir: env.GHOSTME_DATA_DIR ?? (runtimeDir ?? fileURLToPath(new URL('../.ghostme/', import.meta.url)))
   };
@@ -95,7 +104,7 @@ function preferenceValue(kind, value) {
   return null;
 }
 
-export async function startApp({ config = readConfig(), hold, now = Date.now, followupMs, playbackIntervalMs, ownerEnv = process.env } = {}) {
+export async function startApp({ config = readConfig(), hold, now = Date.now, followupMs, playbackIntervalMs, ownerEnv = process.env, mailProvider } = {}) {
   const classifier = config.endpoint ? new TypeSafeClassifier({ endpoint: config.endpoint }) : null;
   const guard = openGuard(join(config.dataDir, 'guard.sqlite'), config.runtimeDir ?
     { now, expiresAt: config.expiresAt, flyLimit: config.flyLimit, runtimeDir: config.runtimeDir, followupMs, playbackIntervalMs } :
@@ -103,6 +112,10 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
   guard.stopped();
 
   const auth = config.password ? digest(`Basic ${Buffer.from(`ghostme:${config.password}`).toString('base64')}`) : null;
+  const provider = mailProvider ?? (config.mailEndpoint ? new AgentMailProvider({ endpoint: config.mailEndpoint }) : null);
+  const live = provider && auth && !config.publicDemo ? createLiveRuntime({
+    dataDir: config.dataDir, provider, userInbox: config.userInbox, businessInbox: config.businessInbox, guard, now
+  }) : null;
   const gmailOwner = auth ? createGmailOwner({ env: ownerEnv, now, guard, dataDir: config.dataDir }) : null;
   const actionToken = randomBytes(32).toString('base64url');
   const tickToken = randomBytes(32).toString('base64url');
@@ -117,9 +130,13 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
     managePrivacy: event => agent.companyPrivacy(event)
   }));
   await listen(companyServer, 0, '127.0.0.1');
+  const liveCompanyServer = live && createServer(createCompanyHandler({
+    actionToken, recordUnsubscribe: () => ({ status: 'inactive-session' }), businessInbox: live.businessInbox
+  }));
+  if (liveCompanyServer) await listen(liveCompanyServer, 0, '127.0.0.1');
   agent = createAgent({
-    guard, dataDir: join(config.dataDir, 'sessions'), classifier, deployed: config.deployed, now,
-    companies: { actionToken, baseUrl: `http://127.0.0.1:${companyServer.address().port}` },
+    guard, dataDir: join(config.dataDir, 'sessions'), classifier, live, deployed: config.deployed, now,
+    companies: { actionToken, liveBaseUrl: liveCompanyServer && `http://127.0.0.1:${liveCompanyServer.address().port}`, baseUrl: `http://127.0.0.1:${companyServer.address().port}` },
     hold: hold ?? (config.deployed ? createSpriteHold() : null),
     onError: error => console.error(`GhostMe worker: ${error.name}`)
   });
@@ -164,13 +181,53 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
           connector: !classifier ? 'Not configured' : guard.connectorAvailable() ? 'Configured' : 'Temporarily cooling down',
           expiresAt: Number.isFinite(config.expiresAt) ? config.expiresAt : null });
       }
+      const origin = request.headers.origin;
+      const originAllowed = (isLocal && origin === `http://${host}`) || (origin === `https://${host}` && config.origins.has(origin));
+      if (path.startsWith('/api/owner/agentmail')) {
+        if (!ownerDiagnostics || config.publicDemo) throw new RequestError(404, 'Page unavailable');
+        if (request.method === 'GET' && path === '/api/owner/agentmail') {
+          if (!live) return json(200, { configured: false });
+          const owner = guard.visit(liveOwnerId);
+          const history = owner && agent.storeFor(owner).snapshot();
+          return json(200, { ...live.status(), activated: Boolean(owner), day: owner?.day ?? 0,
+            paused: Boolean(owner?.agent_paused), phase: owner ? agent.phaseFor(owner) : 'idle', nextDue: owner?.due || null, cases: owner ? agent.casesFor(owner).list() : [],
+            historyCount: history?.mailCount ?? 0, events: (history?.events ?? []).filter(event =>
+              ['classifier', 'discovery', 'privacy', 'unsubscribe', 'review'].includes(event.kind)).slice(0, 12) });
+        }
+        if (!live || request.method !== 'POST' || path !== '/api/owner/agentmail' || !originAllowed ||
+            request.headers['sec-fetch-site'] === 'cross-site') throw new RequestError(404, 'Page unavailable');
+        if (gate.state !== 'active') throw new RequestError(409, 'GhostMe is temporarily paused');
+        const body = await jsonBody(request);
+        let owner = guard.visit(liveOwnerId);
+        if (!owner && (body?.action !== 'activate' || !guard.enableLiveOwner())) throw new RequestError(409, 'Activate the private mailbox first');
+        owner = guard.visit(liveOwnerId);
+        if (body.action === 'pause' || body.action === 'resume') {
+          if (!guard.changeAgentPause(liveOwnerId, body.action === 'pause')) throw new RequestError(409, 'Agent state could not change');
+          if (body.action === 'pause') return json(202, { saved: true });
+        } else if (body.action === 'approve' || body.action === 'decline') {
+          const caseStore = agent.casesFor(owner);
+          const id = typeof body.id === 'string' ? body.id : '';
+          const accepted = body.action === 'approve' ? caseStore.approve(id, body.digest).status === 'approved' : caseStore.decline(id, body.digest);
+          if (!accepted) throw new RequestError(409, 'This exact request is unavailable');
+        } else if (body.action === 'unsubscribe' || body.action === 'revoke-unsubscribe') {
+          if (!live.unsubscribePreference(body.id, body.destination, body.action === 'unsubscribe')) {
+            throw new RequestError(409, 'The mailing list or recipient no longer matches the reviewed action');
+          }
+        } else if (!['activate', 'poll', 'advance'].includes(body.action)) {
+          throw new RequestError(400, 'Unknown AgentMail control');
+        }
+        const days = body.action === 'advance' ? 7 : 0;
+        const earliest = body.action === 'poll' ? live.nextPoll() : now();
+        if (days && !guard.requestLiveCycle({ days, earliest })) throw new RequestError(409, 'The controlled clock is paused or has reached its limit');
+        if (!days) guard.requestLiveCycle({ earliest });
+        void agent.tick();
+        return json(202, { saved: true });
+      }
       const cookie = /(?:^|;\s*)ghostme=([a-zA-Z0-9_-]{32})(?=;|$)/.exec(request.headers.cookie ?? '')?.[1];
       const visit = guard.visit(cookie);
       if (config.publicDemo && !isLocal && !guard.allowPublicRequest(visit?.id)) {
         throw new RequestError(429, 'The demo is temporarily rate limited');
       }
-      const origin = request.headers.origin;
-      const originAllowed = (isLocal && origin === `http://${host}`) || (origin === `https://${host}` && config.origins.has(origin));
       if (gmailOwner && (!config.publicDemo || isLocal) && await gmailOwner.handle(request, response, {
         path, readJson: jsonBody, json, authorized, originAllowed
       })) return;
@@ -192,7 +249,7 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
           activated: true, provider: 'synthetic', bodiesAccessed: 0,
           classifier: liveDecisions.length ? 'TypeSafeAI via Sprites' : 'Synthetic rules',
           liveDecisions: liveDecisions.length, liveConfigured: Boolean(classifier),
-          workspace: { name: 'Alex Morgan', label: 'Synthetic workspace', simulation: true, ownerDiagnostics },
+          workspace: { name: 'Alex Morgan', label: 'Synthetic workspace', simulation: true, ownerDiagnostics, liveMail: Boolean(live && ownerDiagnostics) },
           playback: guard.playback(visit.id), agentPhase: agent.phaseFor(visit),
           cases: agent.casesFor(visit).list()
         });
@@ -321,7 +378,9 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
     await listen(server, config.port, config.deployed ? '0.0.0.0' : '127.0.0.1');
   } catch (error) {
     await closeServer(companyServer);
+    if (liveCompanyServer) await closeServer(liveCompanyServer);
     await agent.stop();
+    live?.close();
     await gmailOwner?.close();
     guard.close();
     throw error;
@@ -335,6 +394,8 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
       await agent.stop();
       await ownerStopped;
       await closeServer(companyServer);
+      if (liveCompanyServer) await closeServer(liveCompanyServer);
+      live?.close();
       guard.close();
     }
   };
