@@ -4,6 +4,9 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 export const deploymentExpiration = '2026-12-02T05:05:00Z';
+export const defaultFlyUsageLimit = 3;
+export const maximumFlyUsageLimit = 15;
+export const flyFreePlanUsageLimit = 5;
 export const dayMs = 86_400_000;
 export const cycleMs = 5 * 60_000;
 export const liveOwnerId = 'owner-agentmail';
@@ -41,7 +44,7 @@ export function usableObservation(value, now) {
 }
 
 export function openGuard(filename, {
-  now = Date.now, expiresAt = Infinity, runtimeDir = null, flyLimit = 3, followupMs = 120_000, playbackIntervalMs = 25_000
+  now = Date.now, expiresAt = Infinity, runtimeDir = null, flyLimit = defaultFlyUsageLimit, followupMs = 120_000, playbackIntervalMs = 25_000
 } = {}) {
   if (filename !== ':memory:') mkdirSync(dirname(filename), { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(filename);
@@ -104,7 +107,7 @@ export function openGuard(filename, {
     const incremental = count('*', 'fly-micro') / usdPrecision + remainingHours * coldStoragePerHour + extraUsd;
     return {
       estimate: observation.grossUsageUsd + incremental + spendMarginUsd,
-      limit: Math.min(flyLimit, observation.grossUsageUsd + observation.remainingAllowanceUsd),
+      limit: Math.min(flyLimit, flyFreePlanUsageLimit, observation.grossUsageUsd + observation.remainingAllowanceUsd),
       observedAt: observation.observedAt
     };
   }

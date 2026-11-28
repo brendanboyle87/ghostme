@@ -29,12 +29,15 @@ test('AgentMail sends with stable idempotency and scopes read fallback to the re
   assert.equal(message.inbox_id, user);
   assert.match(requests[2].url, /%3D/);
   await assert.rejects(provider.getMessage(business, '<m=1@test.example>', { thread: 'thread-1' }), AgentMailError);
+  await provider.send({ ...options, to: 'Leave-AaZ@leave.news.example.com' });
+  assert.deepEqual(JSON.parse(requests.at(-1).body).to, ['Leave-AaZ@leave.news.example.com']);
+  await assert.rejects(provider.send({ ...options, to: 'Leave-AaZ@leave.news.example.com\n' }), /Invalid approved email envelope/);
   await assert.rejects(provider.reply({ ...options, parent: {
     inbox_id: user, from: business, to: [user], reply_to: ['stranger@else.example']
   } }), /Unsafe reply envelope/);
 });
 
-test('mailto requires verified sender alignment, exact same-domain target and safe request parameters', () => {
+test('mailto preserves the exact destination and validates sender domains, branded leave addresses and request parameters', () => {
   const source = {
     from: 'Updates <updates@news.example.com>', labels: ['received'],
     authentication_results: { dmarc: 'pass', dmarc_domain: 'news.example.com' },
@@ -47,6 +50,13 @@ test('mailto requires verified sender alignment, exact same-domain target and sa
   assert.equal(mailtoUnsubscribe({ ...safe, unsubscribe: '<mailto:leave@news.example.com?bcc=other@example.com>' }), null);
   assert.equal(mailtoUnsubscribe({ ...safe, unsubscribe: '<mailto:leave@news.example.com?subject=hello%0ABcc%3A+other>' }), null);
   assert.equal(mailtoUnsubscribe({ ...safe, unsubscribe: '<mailto:leave@news.example.com?body=x&body=y>' }), null);
+  assert.deepEqual(mailtoUnsubscribe({
+    ...safe, unsubscribe: '<https://news.example.com/fixture>,\r\n <mailto:Leave-A%61Z-02.zY9@leave.NEWS.example.com?subject=Opt%20Out&body=Code%3DAbC%2B1>'
+  }), { destination: 'Leave-AaZ-02.zY9@leave.news.example.com', subject: 'Opt Out', text: 'Code=AbC+1' });
+  assert.equal(mailtoUnsubscribe({ ...safe, unsubscribe: '<mailto:leave-AbC@leave.news.example.com.thirdparty.com>' }), null);
+  assert.equal(mailtoUnsubscribe({ ...safe, unsubscribe: '<mailto:person@leave.news.example.com>' }), null);
+  assert.equal(mailtoUnsubscribe({ ...safe, unsubscribe: '<mailto:leave-AbC@leave.example.com>' }), null);
+  assert.equal(mailtoUnsubscribe({ ...safe, unsubscribe: '<mailto:leave-AbC@leave.news.example.com%0a>' }), null);
 });
 
 function inboxFixture(now) {
@@ -144,11 +154,73 @@ test('owner worker persists an approval, processes threaded email, follows up, a
   assert.equal(provider.sent.some(item => ![user, business].includes(item.to)), false);
   await tick();
   assert.equal(provider.sent.length, 4);
-  assert.equal((await send({ action: 'unsubscribe', id: listing.id, destination: 'wrong@news.example.com' })).status, 409);
-  assert.equal((await send({ action: 'unsubscribe', id: listing.id, destination: listing.recipient })).status, 202);
+  assert.equal((await send({ action: 'unsubscribe', id: listing.id, digest: listing.emailDigest, destination: 'wrong@news.example.com' })).status, 409);
+  assert.equal((await send({ action: 'unsubscribe', id: listing.id, digest: listing.emailDigest, destination: listing.recipient })).status, 202);
   await app.agent.tick();
   assert.equal(provider.sent.length, 5);
   assert.equal((await status()).newsletters.find(item => item.id === listing.id).status, 'monitoring');
+});
+
+test('private owner refreshes an existing message without List-ID, rejects a changed envelope, and submits one exact opt-out', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'ghostme-mailto-review-'));
+  let time = Date.UTC(2026, 10, 28);
+  const now = () => time;
+  const provider = inboxFixture(now);
+  const inboxList = provider.listMessages;
+  const message = provider.deliver('newsletter@news.example.com', user, 'Weekend sale', 'Fictional promotion.', {
+    headers: { 'List-Unsubscribe': '<mailto:Leave-AbC-00@leave.news.example.com?subject=Opt%20Out&body=Code%3DAbC%2B1>' }
+  });
+  provider.listMessages = async options => {
+    const page = await inboxList(options);
+    return { messages: page.messages.map(summary => summary.message_id === message.message_id ? { ...summary, headers: {} } : summary) };
+  };
+  const config = { ...readConfig({ PORT: '0', GHOSTME_DATA_DIR: directory, GHOSTME_PASSWORD: 'fixture-owner-password' }),
+    userInbox: user, businessInbox: business };
+  let app;
+  let origin;
+  const boot = async () => {
+    app = await startApp({ config, now, mailProvider: provider, ownerEnv: {} });
+    origin = 'http://127.0.0.1:' + app.server.address().port;
+  };
+  t.after(async () => { await app?.close(); rmSync(directory, { recursive: true, force: true }); });
+  const path = '/api/owner/agentmail';
+  const authorization = 'Basic ' + Buffer.from('ghostme:' + config.password).toString('base64');
+  const row = async () => (await (await fetch(origin + path, { headers: { authorization } })).json()).newsletters[0];
+  const send = (action, fields = {}) => fetch(origin + path, { method: 'POST',
+    headers: { authorization, Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...fields }) });
+  const act = async (action, fields) => {
+    time += 1_000;
+    assert.equal((await send(action, fields)).status, 202);
+    await app.agent.tick();
+  };
+  await boot();
+  await act('activate');
+  const pending = await row();
+  const { id } = pending;
+  assert.equal(pending.canAuthorize, false);
+  assert.equal(pending.canCheckEmail, true);
+  await act('check-email-unsubscribe', { id });
+  const reviewed = await row();
+  assert.equal(reviewed.canAuthorize, true);
+  assert.equal(reviewed.recipient, 'Leave-AbC-00@leave.news.example.com');
+  assert.equal(provider.sent.length, 0);
+  assert.equal((await send('unsubscribe', { id, destination: reviewed.recipient })).status, 409);
+  message.headers['List-Unsubscribe'] = message.headers['List-Unsubscribe'].replace('Code%3DAbC%2B1', 'Code%3DNew');
+  await act('unsubscribe', { id, destination: reviewed.recipient, digest: reviewed.emailDigest });
+  assert.match((await row()).emailReason, /changed/);
+  assert.equal(provider.sent.length, 0);
+  await act('check-email-unsubscribe', { id });
+  const updated = await row();
+  assert.notEqual(updated.emailDigest, reviewed.emailDigest);
+  await act('unsubscribe', { id, destination: updated.recipient, digest: updated.emailDigest });
+  assert.deepEqual(provider.sent, [{ inbox: user, to: 'Leave-AbC-00@leave.news.example.com', subject: 'Opt Out', text: 'Code=New' }]);
+  assert.equal((await row()).status, 'monitoring');
+  await app.close();
+  await boot();
+  time += 20_000;
+  await act('poll');
+  assert.equal((await send('unsubscribe', { id, destination: updated.recipient, digest: updated.emailDigest })).status, 409);
+  assert.equal(provider.sent.length, 1);
 });
 
 test('research extracts exact values and escalates unclear or consequential evidence', async () => {

@@ -21,7 +21,7 @@
 
 **Local evaluation.** 3,849 synthetic messages and 144 labeled profiles. Local rules matched 116 dominant categories (80.6%). All 32 acknowledged unsubscribes matched the labeled safe standing policy and zero hit protected profiles. Six items went to review and eight manual opt-outs stayed in Subscriptions. The baseline used zero live inference calls. See [STATUS.md](STATUS.md) for context.
 
-**Private recording draft.** The 2:50 Qwen-narrated walkthrough is at `output/playwright/ghostme-hacksgiving-walkthrough.mp4` in the local checkout with selectable captions and a transcript. The live intake and FitTrack evidence use redacted captures. `node scripts/record-demo.mjs` regenerates the synthetic-only source after Playwright Chromium is installed. [Live intake evidence](STATUS.md#private-external-inbox-evidence)
+**Private recording draft.** The 2:59 Qwen-narrated walkthrough is at `output/playwright/ghostme-hacksgiving-walkthrough.mp4` in the local checkout with selectable captions and a transcript. The recording includes redacted live intake, the one accepted Old Navy email opt-out, and FitTrack’s correspondence. `node scripts/record-demo.mjs` regenerates the synthetic-only source after Playwright Chromium is installed. [Live intake evidence](STATUS.md#private-external-inbox-evidence)
 
 ## Two-to-three-minute recording script
 
@@ -31,7 +31,8 @@
 | 0:35–0:57 | Show Peak Outfitters’ acknowledged opt-out, the unsafe destination held in review, and The Daily Byte’s keep preference. |
 | 0:57–1:37 | Review and approve the exact FitTrack draft. Show why Wander Club stays open, then review the synthetic summary. |
 | 1:37–2:02 | Check the private AgentMail inbox. Show six real arrivals, local classification, and why the worker held the opt-outs. |
-| 2:02–2:50 | Show Jev’s procedure decision and four actual emails for fictional FitTrack. Review the approved follow-up and company-reported outcome. |
+| 2:02–2:11 | Show that AgentMail accepted one real Old Navy email opt-out. GhostMe began monitoring for further marketing. |
+| 2:11–2:59 | Show Jev’s procedure decision and four actual emails for fictional FitTrack. Review the approved follow-up and company-reported outcome. |
 
 ## Social draft
 

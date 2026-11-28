@@ -339,10 +339,24 @@ function liveMailbox(ctx) {
             'Request accepted for sending. Monitoring for later marketing.'),
       item.status === 'outcome-unconfirmed' && muted('Delivery outcome requires review.'),
       liveOneClickControls(item, dispatch, mail.paused),
-      item.canAuthorize && !item.authorization && !['queued', 'approved'].includes(item.oneClick?.state) && el('details', {},
-        el('summary', {}, 'Review email unsubscribe'), muted('Authorize routine unsubscribe from this mailing list via ' + item.recipient + '.'),
-        action('Authorize this list and recipient', () => dispatch('unsubscribe', { id: item.id, destination: item.recipient }))),
-      item.authorization && !item.submittedAt && action('Revoke authorization', () => dispatch('revoke-unsubscribe', { id: item.id })))));
+      liveEmailUnsubscribeControls(item, dispatch, mail.paused))));
+}
+
+function liveEmailUnsubscribeControls(item, dispatch, paused) {
+  if (item.authorization && !item.submittedAt) {
+    return action('Revoke email approval', () => dispatch('revoke-unsubscribe', { id: item.id }));
+  }
+  if (item.emailCheck === 'queued') return muted('Checking this message’s email unsubscribe instructions.');
+  if (item.canAuthorize && !paused && !['queued', 'approved'].includes(item.oneClick?.state)) {
+    return el('details', {}, el('summary', {}, 'Review email unsubscribe'),
+      muted('Send one opt-out email to ' + item.recipient + ' using the instructions from this message.'),
+      action('Approve email unsubscribe', () => dispatch('unsubscribe', {
+        id: item.id, destination: item.recipient, digest: item.emailDigest
+      })));
+  }
+  if (item.canCheckEmail && !paused) return el('div', {}, item.emailReason && muted(item.emailReason),
+    action('Check email unsubscribe', () => dispatch('check-email-unsubscribe', { id: item.id })));
+  return item.emailReason && muted(item.emailReason);
 }
 
 function liveOneClickControls(item, dispatch, paused) {

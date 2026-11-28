@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { assessBilling, management, validateTarget, verifySprite } from './lifecycle.mjs';
 import { emailAddress } from '../src/agentmail.js';
-import { deploymentExpiration } from '../src/guard.js';
+import { defaultFlyUsageLimit, deploymentExpiration } from '../src/guard.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const local = join(root, '.ghostme', 'lifecycle');
@@ -90,7 +90,7 @@ function currentApproval(approval, target, now) {
   const when = Date.parse(approval?.approvedAt);
   return approval?.privateProvisioningApproved === true && approval?.billingRiskAccepted === true &&
     approval.spriteOrg === target.spriteOrg && approval.flyOrg === target.flyOrg && approval.spriteName === target.spriteName &&
-    approval.limitUsd === (target.limitUsd ?? 3) && Number.isFinite(when) && when <= now;
+    approval.limitUsd === (target.limitUsd ?? defaultFlyUsageLimit) && Number.isFinite(when) && when <= now;
 }
 
 export function assertDeploymentBudget({ target, approval, observation, state, now = Date.now() }) {

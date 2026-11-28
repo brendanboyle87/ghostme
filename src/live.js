@@ -17,8 +17,13 @@ const retireMs = 14 * dayMs;
 const defaultWindow = 7 * dayMs;
 const oldOneClickLabel = 'One-click headers present. DKIM coverage is unavailable from AgentMail.';
 const listId = message => /<([a-z0-9.-]{1,240})>\s*$/i.exec(message.listId ?? '')?.[1].toLowerCase();
+const newsletterId = message => stableId(message.from + ':' + (listId(message) ?? 'sender'));
+const emailDigest = (messageId, envelope) =>
+  stableId(JSON.stringify(['email-unsubscribe', messageId, envelope.destination, envelope.subject, envelope.text]));
 const openForUnsubscribe = item => item?.category === 'marketing' && !item.protected && !item.attempted && !item.submittedAt;
 const pendingOneClick = item => openForUnsubscribe(item) && !item.authorization && ['queued', 'approved'].includes(item.oneClick?.state);
+const pendingEmailCheck = item => openForUnsubscribe(item) && !item.authorization && item.emailCheck === 'queued';
+const pendingEmailSend = item => openForUnsubscribe(item) && item.canAuthorize && item.authorization && item.approvedEmailDigest;
 
 function oneClickReview(item) {
   if (!item) return null;
@@ -160,8 +165,7 @@ export function createLiveRuntime({ dataDir, provider, userInbox, businessInbox,
     if (!sender) return;
     const domain = sender.split('@')[1];
     const signals = evidence(message);
-    const list = listId(message);
-    const id = stableId(sender + ':' + (list ?? 'sender'));
+    const id = newsletterId(message);
     const previous = listItem(id);
     if (previous?.messageId === message.id) return;
     // Never transmit external subject text, addresses, List-ID, or request parameters to the model.
@@ -176,7 +180,7 @@ export function createLiveRuntime({ dataDir, provider, userInbox, businessInbox,
     const oneClick = message.unsubscribePost?.trim?.() === 'List-Unsubscribe=One-Click';
     const category = protectedMessage ? (decision.category === 'account' ? 'account' : 'protected') : decision.category;
     const markedMarketing = category === 'marketing' && message.aligned;
-    const canAuthorize = Boolean(markedMarketing && list && candidate && !previous?.submittedAt && !previous?.attempted);
+    const canAuthorize = Boolean(markedMarketing && candidate && !previous?.submittedAt && !previous?.attempted);
     const received = Date.parse(message.receivedAt);
     const data = {
       provenance: liveSource, sender, domain, id, category, protected: protectedMessage,
@@ -186,8 +190,8 @@ export function createLiveRuntime({ dataDir, provider, userInbox, businessInbox,
       mechanism: candidate ? 'Email unsubscribe' : oneClick ? 'One-click headers present' : 'Manual review',
       recipient: canAuthorize ? candidate.destination : null,
       canAuthorize,
+      ...(canAuthorize && { emailDigest: emailDigest(message.id, candidate) }),
       ...(markedMarketing && oneClick && !previous?.attempted && { oneClick: { state: 'available' } }),
-      ...(previous?.authorization && { authorization: previous.authorization }),
       ...(previous?.attempted && { attempted: true, oneClick: previous.oneClick }),
       ...(previous?.submittedAt && { submittedAt: previous.submittedAt,
         postSubmission: previous.postSubmission || (markedMarketing && received > previous.submittedAt) }),
@@ -198,21 +202,58 @@ export function createLiveRuntime({ dataDir, provider, userInbox, businessInbox,
     store.record('discovery', 'Incoming AgentMail metadata evaluated', { provenance: liveSource, category, decision: decision.source });
   }
 
-  async function applyUnsubscribes(store, signal, check) {
-    const items = newsletterItems()
-      .filter(item => item.authorization && !item.attempted && !item.protected && item.canAuthorize).slice(0, 2);
-    for (const item of items) {
+  async function readEmailEnvelope(item, signal, check) {
+    const summary = { message_id: item.messageId, thread_id: item.threadId };
+    const message = agentMailMetadata(await fullMessage(userInbox, summary, signal, check));
+    if (message.from !== item.sender || !message.labels.includes('RECEIVED') ||
+        (newsletterId(message) !== item.id && stableId(item.sender + ':sender') !== item.id)) return null;
+    return mailtoUnsubscribe(message);
+  }
+
+  async function refreshEmailReviews(store, signal, check) {
+    for (const item of newsletterItems().filter(pendingEmailCheck).slice(0, 2)) {
+      let candidate;
+      let reason = 'The message has no supported email opt-out destination.';
+      try {
+        candidate = await readEmailEnvelope(item, signal, check);
+      } catch (error) {
+        if (!(error instanceof AgentMailError)) throw error;
+        reason = error.status ? 'Message unavailable through AgentMail (HTTP ' + error.status + ').' : 'Message unavailable through AgentMail.';
+      }
       check();
-      const message = agentMailMetadata(await fullMessage(userInbox, { message_id: item.messageId, thread_id: item.threadId }, signal, check));
-      const candidate = mailtoUnsubscribe(message);
-      if (!candidate || candidate.destination !== item.authorization || message.from !== item.sender) continue;
-      const id = stableId(message.from + ':' + (listId(message) ?? 'sender'));
-      if (id !== item.id) continue;
-      saveItem(item.id, { ...item, attempted: true, canAuthorize: false, status: 'outcome-unconfirmed' });
+      const current = listItem(item.id);
+      if (!pendingEmailCheck(current) || current.messageId !== item.messageId) continue;
+      if (candidate) {
+        saveItem(item.id, { ...current, emailCheck: null, emailReason: null, mechanism: 'Email unsubscribe',
+          canAuthorize: true, recipient: candidate.destination, emailDigest: emailDigest(item.messageId, candidate) });
+      } else {
+        saveItem(item.id, { ...current, emailCheck: null, emailReason: reason });
+        store.record('review', 'Email unsubscribe instructions need owner review', { provenance: liveSource });
+      }
+    }
+  }
+
+  async function applyUnsubscribes(store, signal, check) {
+    for (const item of newsletterItems().filter(pendingEmailSend).slice(0, 2)) {
+      check();
+      const candidate = await readEmailEnvelope(item, signal, check);
+      check();
+      const current = listItem(item.id);
+      if (!pendingEmailSend(current) || current.messageId !== item.messageId ||
+          current.authorization !== item.authorization || current.approvedEmailDigest !== item.approvedEmailDigest) continue;
+      if (!candidate || candidate.destination !== current.authorization ||
+          emailDigest(current.messageId, candidate) !== current.approvedEmailDigest) {
+        saveItem(item.id, { ...current, authorization: null, approvedEmailDigest: null, emailDigest: null,
+          canAuthorize: false, recipient: null, emailReason: 'The unsubscribe instructions changed after approval.' });
+        store.record('review', 'Email unsubscribe instructions changed after approval', { provenance: liveSource });
+        continue;
+      }
+      const attempted = { ...current, attempted: true, canAuthorize: false, status: 'outcome-unconfirmed' };
+      saveItem(item.id, attempted);
       try {
         await dispatch(user, { inbox: userInbox, to: candidate.destination, subject: candidate.subject,
           text: candidate.text, key: 'unsubscribe:' + item.id, signal }, check);
-        saveItem(item.id, { ...item, attempted: true, canAuthorize: false, status: 'monitoring', submittedAt: now() });
+        saveItem(item.id, { ...attempted, status: 'monitoring', submittedAt: now() });
         store.record('unsubscribe', 'AgentMail accepted the authorized email unsubscribe for sending', { provenance: liveSource });
       } catch (error) {
         signal?.throwIfAborted();
@@ -281,19 +322,31 @@ export function createLiveRuntime({ dataDir, provider, userInbox, businessInbox,
       return { configured: true, userInbox, businessInbox, lastPoll: cursor(user, 'lastPoll'),
         lastResult: cursor(user, 'result'), newsletters: newsletterItems().sort((a, b) => b.last - a.last).slice(0, 30)
           .map(item => {
-            const { id, sender, category, accountEvidence, decision, mechanism, recipient, canAuthorize,
+            const { id, sender, category, accountEvidence, decision, mechanism, recipient, emailDigest, emailCheck, emailReason,
               authorization, status, submittedAt, postSubmission, count, provenance } = item;
-            return { id, sender, category, accountEvidence, decision, mechanism, recipient, canAuthorize,
+            const canAuthorize = Boolean(item.canAuthorize && emailDigest);
+            return { id, sender, category, accountEvidence, decision, mechanism, recipient, canAuthorize, emailDigest,
+              emailCheck, emailReason, canCheckEmail: openForUnsubscribe(item) && !authorization && !canAuthorize,
               authorization, status, submittedAt, postSubmission, count, provenance, oneClick: oneClickReview(item),
               monitored: submittedAt && now() - submittedAt >= 7 * dayMs };
           }) };
     },
-    unsubscribePreference(id, destination, allow) {
+    unsubscribePreference(id, destination, digest, allow) {
       if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) return false;
       const item = listItem(id);
-      if (!item || (allow && (!item.canAuthorize || destination !== item.recipient ||
+      if (!item || (allow && (!openForUnsubscribe(item) || !item.canAuthorize || !item.emailDigest ||
+          digest !== item.emailDigest || destination !== item.recipient || item.authorization ||
           ['queued', 'approved'].includes(item.oneClick?.state)))) return false;
-      saveItem(id, { ...item, authorization: allow ? destination : null });
+      saveItem(id, { ...item, authorization: allow ? destination : null,
+        approvedEmailDigest: allow ? digest : null });
+      return true;
+    },
+    checkEmailUnsubscribe(id) {
+      if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) return false;
+      const item = listItem(id);
+      if (!openForUnsubscribe(item) || item.authorization || item.emailCheck === 'queued' ||
+          (item.canAuthorize && item.emailDigest)) return false;
+      saveItem(id, { ...item, emailCheck: 'queued', emailReason: null });
       return true;
     },
     oneClickDecision(id, action, digest) {
@@ -336,6 +389,7 @@ export function createLiveRuntime({ dataDir, provider, userInbox, businessInbox,
         }
         await cases.advance({ ...context, profiles, day, live, choose, signal, check });
         await processOneClick(store, signal, check);
+        await refreshEmailReviews(store, signal, check);
         await applyUnsubscribes(store, signal, check);
       } catch (error) {
         if (error instanceof AgentMailError) setCursor(user, 'result', {
@@ -343,7 +397,8 @@ export function createLiveRuntime({ dataDir, provider, userInbox, businessInbox,
         });
         throw error;
       }
-      return now() + (newsletterItems().some(pendingOneClick) ? 100 : pollingDelay);
+      return now() + (newsletterItems().some(item => pendingOneClick(item) || pendingEmailCheck(item) || pendingEmailSend(item))
+        ? 100 : pollingDelay);
     },
     close() { user.close(); business.close(); }
   };

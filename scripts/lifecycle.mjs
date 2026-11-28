@@ -5,6 +5,7 @@ import { isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { defaultFlyUsageLimit, flyFreePlanUsageLimit, maximumFlyUsageLimit } from '../src/guard.js';
 
 const expiresAt = Date.parse('2026-12-02T05:05:00Z');
 const verifyAt = Date.parse('2026-12-02T14:00:00Z');
@@ -57,7 +58,7 @@ export function assessBilling(sample, config, now = Date.now()) {
   const observed = timestamp(sample?.observedAt);
   const cycleStart = timestamp(sample?.cycleStart);
   const cycleEnd = timestamp(sample?.cycleEnd);
-  const limit = config.limitUsd ?? 3;
+  const limit = config.limitUsd ?? defaultFlyUsageLimit;
   const estimate = config.estimate ?? {};
   const billingLagHours = estimate.billingLagHours ?? 4;
   const meteredThrough = sample?.meteredThrough === undefined ? observed - billingLagHours * hour : timestamp(sample.meteredThrough);
@@ -67,7 +68,7 @@ export function assessBilling(sample, config, now = Date.now()) {
     cycleStart <= observed && now < cycleEnd && meteredThrough <= observed && typeof sample.plan === 'string' &&
     nonnegative(sample.grossUsageUsd) && nonnegative(sample.remainingAllowanceUsd);
   if (safeSample && sample.plan.trim().toLowerCase() !== 'free') return { reason: 'billing-plan-changed', plan: sample.plan, limitUsd: limit };
-  if (!safeSample || !(limit > 0 && limit <= 3) || !inputs.every(nonnegative) ||
+  if (!safeSample || !Number.isFinite(limit) || !(limit > 0 && limit <= maximumFlyUsageLimit) || !inputs.every(nonnegative) ||
       estimate.marginUsd < 0.10 || estimate.cpuCores <= 0 || estimate.ramGb <= 0 || estimate.storageGb <= 0) {
     return { reason: 'billing-unverified', limitUsd: limit };
   }
@@ -77,8 +78,10 @@ export function assessBilling(sample, config, now = Date.now()) {
     estimate.bandwidthGbPerHour * estimate.bandwidthUsdPerGb + estimate.otherUsageUsdPerHour;
   const incrementalEstimateUsd = perHour * ((now - Math.max(meteredThrough, cycleStart)) / hour + 2 + 5 / 60) + estimate.marginUsd;
   const estimatedGrossUsd = sample.grossUsageUsd + incrementalEstimateUsd;
-  const reason = estimatedGrossUsd >= limit || incrementalEstimateUsd >= sample.remainingAllowanceUsd ? 'budget-limit' : null;
-  return { reason, estimatedGrossUsd, limitUsd: limit, incrementalEstimateUsd, observedAt: sample.observedAt,
+  const allowanceLimitUsd = Math.min(flyFreePlanUsageLimit, sample.grossUsageUsd + sample.remainingAllowanceUsd);
+  const effectiveLimitUsd = Math.min(limit, allowanceLimitUsd);
+  const reason = estimatedGrossUsd >= effectiveLimitUsd ? 'budget-limit' : null;
+  return { reason, estimatedGrossUsd, limitUsd: limit, effectiveLimitUsd, allowanceLimitUsd, incrementalEstimateUsd, observedAt: sample.observedAt,
     cycleStart: sample.cycleStart, cycleEnd: sample.cycleEnd, plan: sample.plan, grossUsageUsd: sample.grossUsageUsd,
     remainingAllowanceUsd: sample.remainingAllowanceUsd, promotionalCreditsUsd: nonnegative(sample.promotionalCreditsUsd) ? sample.promotionalCreditsUsd : null };
 }
@@ -257,7 +260,7 @@ export async function runLifecycle(action, { config, sample, state, api, save, n
       // One delivery attempt. A timeout is ambiguous and must not dispatch an extra cycle.
       await retry(checkTarget, sleep);
       await api.runtime('observation', JSON.stringify({ observedAt: sample.observedAt,
-        grossUsageUsd: billing.estimatedGrossUsd, remainingAllowanceUsd: sample.remainingAllowanceUsd,
+        grossUsageUsd: billing.estimatedGrossUsd, remainingAllowanceUsd: billing.allowanceLimitUsd - billing.estimatedGrossUsd,
         plan: sample.plan, cycleEnd: sample.cycleEnd }));
       await retry(checkTarget, sleep);
       await api.runtime('tick');

@@ -59,6 +59,13 @@ test('coverage includes allowance, gross use, reporting lag, projected workload,
   equal(assessBilling({ ...billing, observedAt: '2026-11-26T02:00:00Z' }, config, now).reason, 'billing-unverified');
   equal(assessBilling({ ...billing, grossUsageUsd: undefined }, config, now).reason, 'billing-unverified');
   equal(assessBilling(billing, config, Date.parse(billing.cycleEnd)).reason, 'billing-unverified');
+  const raised = assessBilling({ ...billing, promotionalCreditsUsd: 30 }, { ...config, limitUsd: 15 }, now);
+  equal(raised.limitUsd, 15);
+  equal(raised.effectiveLimitUsd, 5);
+  equal(assessBilling({ ...billing, grossUsageUsd: 2.34, remainingAllowanceUsd: 5 }, { ...config, limitUsd: 15 }, now).effectiveLimitUsd, 5);
+  equal(assessBilling({ ...billing, grossUsageUsd: 4.99, remainingAllowanceUsd: 0.01, promotionalCreditsUsd: 30 },
+    { ...config, limitUsd: 15 }, now).reason, 'budget-limit');
+  equal(assessBilling(billing, { ...config, limitUsd: 15.01 }, now).reason, 'billing-unverified');
 });
 
 test('preflight is read-only and healthy watchdog does not wake the Sprite', async () => {

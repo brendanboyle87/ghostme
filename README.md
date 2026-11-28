@@ -63,7 +63,7 @@ The latest local baseline and any unresolved verification are recorded in [STATU
 
 GhostMe uses one authenticated Fly.io Sprite and the official TypeSafeAI and AgentMail connectors. Use authenticated port forwarding for review. Public access requires a separate owner decision after private review. [Manual setup](MANUAL_SETUP.md) · [Private deployment](docs/DEPLOYMENT.md) · [Native Codex automation](docs/AUTOMATIONS.md)
 
-The app stops accepting work at **December 2, 2026, 05:05 UTC**, or earlier if the budget breaker trips. In an emergency, use the approved local lifecycle record and run `node scripts/lifecycle.mjs emergency`. Disable external triggers, confirm the Sprite URL requires authentication, stop remaining GhostMe workloads, close proxies, and check billing. The emergency routine preserves the Sprite's data. Storage and usage already incurred can still be billed. The $3 gross-usage cutoff and credit balance do not cap Fly's eventual invoice.
+The app stops accepting work at **December 2, 2026, 05:05 UTC**, or earlier if the budget breaker trips. The default ceiling is $3. The pinned private Sprite has a $15 owner ceiling, bounded by the verified Free Plan allowance. In an emergency, use the approved local lifecycle record and run `node scripts/lifecycle.mjs emergency`. Disable external triggers, confirm the Sprite URL requires authentication, stop remaining GhostMe workloads, close proxies, and check billing. The emergency routine preserves the Sprite's data. Fly can still bill for retained storage and usage already incurred.
 
 ## Current limitations
 

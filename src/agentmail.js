@@ -18,6 +18,14 @@ export function emailAddress(value) {
   return mailAddress.test(address) && address.length <= 254 ? address : null;
 }
 
+function exactRecipient(value) {
+  if (typeof value !== 'string' || value.length > 254 || /[\r\n]/.test(value) || !mailAddress.test(value)) return null;
+  const at = value.lastIndexOf('@');
+  const local = value.slice(0, at);
+  if (local.startsWith('.') || local.endsWith('.') || local.includes('..')) return null;
+  return local + value.slice(at).toLowerCase();
+}
+
 export class AgentMailError extends Error {
   constructor(operation, status = 0) {
     super(status ? `AgentMail ${operation} returned HTTP ${status}` : `AgentMail ${operation} unavailable`);
@@ -147,7 +155,7 @@ export class AgentMailProvider {
   }
 
   async send({ inbox, to, subject, text, key, signal }) {
-    if (emailAddress(to) !== to || typeof subject !== 'string' || !subject || subject.length > 200 ||
+    if (exactRecipient(to) !== to || typeof subject !== 'string' || !subject || subject.length > 200 ||
         /[\p{Cc}]/u.test(subject) || typeof text !== 'string' || text.length > 4000 || !key) {
       throw new TypeError('Invalid approved email envelope');
     }
@@ -201,15 +209,16 @@ export function agentMailMetadata(message) {
 }
 
 export function mailtoUnsubscribe(message) {
-  if (!message.aligned || typeof message.unsubscribe !== 'string' || message.unsubscribe.length > 4096 ||
-      !/^\s*<[^<>]+>(?:\s*,\s*<[^<>]+>)*\s*$/.test(message.unsubscribe)) return null;
-  const matches = [...message.unsubscribe.matchAll(/<mailto:([^<>]+)>/gi)];
+  if (!message.aligned || typeof message.unsubscribe !== 'string' || message.unsubscribe.length > 4096) return null;
+  const header = message.unsubscribe.replace(/\r\n[ \t]+/g, ' ');
+  if (/[\r\n]/.test(header) || !/^\s*<[^<>]+>(?:\s*,\s*<[^<>]+>)*\s*$/.test(header)) return null;
+  const matches = [...header.matchAll(/<\s*mailto:([^<>]+?)\s*>/gi)];
   if (matches.length !== 1) return null;
   const [address, query = '', extra] = matches[0][1].split('?');
   if (extra !== undefined || /[\s#\\]/.test(address + query)) return null;
   let destination, subject, text;
   try {
-    destination = decodeURIComponent(address).toLowerCase();
+    destination = exactRecipient(decodeURIComponent(address));
     const values = new Map();
     for (const field of query ? query.split('&') : []) {
       const equal = field.indexOf('=');
@@ -224,9 +233,14 @@ export function mailtoUnsubscribe(message) {
     return null;
   }
   const domain = emailAddress(message.from)?.split('@')[1];
-  if (emailAddress(destination) !== destination || destination.split('@')[1] !== domain ||
+  if (!destination || !domain ||
       /(?:^|\.)(?:example|test|local|internal|invalid|onion)$/.test(domain) ||
       !subject || subject.length > 160 || /[\p{Cc}]/u.test(subject) ||
       text.length > 1200 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)) return null;
+  const [local, recipientDomain] = destination.split('@');
+  // Branded reply-mail management addresses live directly under the authenticated sender domain.
+  // The specific leave envelope does not authorize a sibling domain or a shared provider domain.
+  const brandedLeave = recipientDomain === 'leave.' + domain && /^leave-[a-z0-9]+(?:[.-][a-z0-9]+)*$/i.test(local);
+  if (recipientDomain !== domain && !brandedLeave) return null;
   return { destination, subject, text };
 }

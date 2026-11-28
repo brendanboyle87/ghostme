@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { preferenceDefaults } from './store.js';
-import { openGuard, deploymentExpiration, liveOwnerId } from './guard.js';
+import { openGuard, deploymentExpiration, defaultFlyUsageLimit, maximumFlyUsageLimit, liveOwnerId } from './guard.js';
 import { createCompanyHandler } from './companies.js';
 import { createGmailOwner } from './gmail-owner.js';
 import { TypeSafeClassifier } from './classifier.js';
@@ -42,8 +42,8 @@ export function readConfig(env = process.env) {
   const password = env.GHOSTME_PASSWORD ?? '';
   const date = env.DEPLOYMENT_EXPIRES_AT ?? (deployed ? deploymentExpiration : null);
   const expiresAt = date ? Date.parse(date) : Infinity;
-  const flyLimit = Number(env.FLY_ESTIMATED_USAGE_LIMIT_USD ?? '3.00');
-  if ((date && !Number.isFinite(expiresAt)) || !Number.isFinite(flyLimit) || flyLimit <= 0 || flyLimit > 3) {
+  const flyLimit = Number(env.FLY_ESTIMATED_USAGE_LIMIT_USD ?? defaultFlyUsageLimit);
+  if ((date && !Number.isFinite(expiresAt)) || !Number.isFinite(flyLimit) || flyLimit <= 0 || flyLimit > maximumFlyUsageLimit) {
     throw new Error('Invalid expiration or Fly spending cutoff');
   }
   if (endpoint && (!deployed || !Number.isFinite(expiresAt))) throw new Error('Use the live connector from an expiring Sprite');
@@ -211,8 +211,15 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
           const accepted = body.action === 'approve' ? caseStore.approve(id, body.digest).status === 'approved' : caseStore.decline(id, body.digest);
           if (!accepted) throw new RequestError(409, 'This exact request is unavailable');
         } else if (body.action === 'unsubscribe' || body.action === 'revoke-unsubscribe') {
-          if (!live.unsubscribePreference(body.id, body.destination, body.action === 'unsubscribe')) {
-            throw new RequestError(409, 'The mailing list or recipient no longer matches the reviewed action');
+          const allow = body.action === 'unsubscribe';
+          if (allow && owner.agent_paused) throw new RequestError(409, 'The private worker is paused');
+          if (!live.unsubscribePreference(body.id, body.destination, body.digest, allow)) {
+            throw new RequestError(409, 'The message or email instructions no longer match the reviewed action');
+          }
+          if (!allow) return json(202, { saved: true });
+        } else if (body.action === 'check-email-unsubscribe') {
+          if (owner.agent_paused || !live.checkEmailUnsubscribe(body.id)) {
+            throw new RequestError(409, 'This email unsubscribe cannot be checked right now');
           }
         } else if (['verify-one-click', 'approve-one-click', 'revoke-one-click'].includes(body.action)) {
           const revoking = body.action === 'revoke-one-click';
