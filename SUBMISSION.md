@@ -21,17 +21,17 @@
 
 **Local evaluation.** 3,849 synthetic messages and 144 labeled profiles. Local rules matched 116 dominant categories (80.6%). All 32 acknowledged unsubscribes matched the labeled safe standing policy and zero hit protected profiles. Six items went to review and eight manual opt-outs stayed in Subscriptions. The baseline used zero live inference calls. See [STATUS.md](STATUS.md) for context.
 
-**Private recording draft.** The agent-first walkthrough is at `output/playwright/ghostme-agent-demo.webm` in the local checkout. Run `node scripts/record-demo.mjs` after installing Playwright Chromium to regenerate it. Pair the synthetic walkthrough with the private case’s four message entries and its Jev decisions. Keep addresses and case references out of the shared footage.
+**Private recording draft.** The 2:50 Qwen-narrated walkthrough is at `output/playwright/ghostme-hacksgiving-walkthrough.mp4` in the local checkout with selectable captions and a transcript. The live intake and FitTrack evidence use redacted captures. `node scripts/record-demo.mjs` regenerates the synthetic-only source after Playwright Chromium is installed. [Live intake evidence](STATUS.md#private-external-inbox-evidence)
 
 ## Two-to-three-minute recording script
 
 | Time | Show |
 | --- | --- |
-| 0:00–0:25 | Start on the landing page, choose **Experience GhostMe**, and open the Peak Outfitters unsubscribe evidence. |
-| 0:25–1:15 | Keep an unsafe sender via Needs You. Inspect The Daily Byte while the server processes later arrivals. |
-| 1:15–1:45 | Open FitTrack in Privacy Cases and approve the exact request before GhostMe sends it. |
-| 1:45–2:15 | Review Wander Club’s outstanding rewards decision and FitTrack’s provider-reported completion. |
-| 2:15–2:45 | Show the day-30 summary or cut to the verified private AgentMail and Jev evidence. Hide inbox addresses and case references in shared footage. |
+| 0:00–0:35 | Explain how unwanted mail and unused accounts accumulate. Activate the fictional standing mission. |
+| 0:35–0:57 | Show Peak Outfitters’ acknowledged opt-out, the unsafe destination held in review, and The Daily Byte’s keep preference. |
+| 0:57–1:37 | Review and approve the exact FitTrack draft. Show why Wander Club stays open, then review the synthetic summary. |
+| 1:37–2:02 | Check the private AgentMail inbox. Show six real arrivals, local classification, and why the worker held the opt-outs. |
+| 2:02–2:50 | Show Jev’s procedure decision and four actual emails for fictional FitTrack. Review the approved follow-up and company-reported outcome. |
 
 ## Social draft
 

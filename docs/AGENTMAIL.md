@@ -25,3 +25,5 @@ The official Fly AgentMail connector is designed for polling. GhostMe caps each 
 5. Expand **Email correspondence** to trace the submitted request, provider reply, follow-up and final response. The reported deletion concerns the fictional FitTrack account. Keep mailbox identifiers and local credentials out of shared recordings.
 
 The November 28 run completed with four actual emails and a Jev decision for each inbound response. To re-record the completed timeline, open the existing case and expand its correspondence entries. Use a new approved case for any new transmission. [Observed private run](../STATUS.md#private-fittrack-evidence) [Private access and deployment](DEPLOYMENT.md)
+
+The later manual check received six actual external messages. The app displayed local classification and held all five sender records from external action. For each future email opt-out, review the specific list and destination in **Settings → Private AgentMail workspace**. The private application requires an authenticated marketing message, a List-ID and a validated mailto envelope before offering approval. [Live intake evidence](../STATUS.md#private-external-inbox-evidence)
