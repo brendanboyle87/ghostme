@@ -45,6 +45,11 @@ export function validateTarget(config) {
       !/^ghostme-[a-z0-9-]+$/.test(config.connector.label))) {
     throw problem('Connector grant removal needs a dedicated TypeSafe connection ID and a GhostMe-only grant label');
   }
+  const cadence = config.workerWake;
+  if (cadence && (!Number.isFinite(timestamp(cadence.firstAt)) || !Number.isInteger(cadence.everyHours) ||
+      cadence.everyHours < 4 || !Number.isInteger(cadence.maxWakes) || cadence.maxWakes < 1 || cadence.maxWakes > 24)) {
+    throw problem('A recurring wake requires a UTC start, at least four hours between wakes, and at most 24 wakes');
+  }
   return config;
 }
 
@@ -239,14 +244,23 @@ export async function runLifecycle(action, { config, sample, state, api, save, n
   if (reason && !state.shutdown) state.shutdown = { reason, at, attempts: 0, steps: {} };
   if (!state.shutdown) {
     if (action === 'tick' && config.allowScheduledTick !== true) return { ...result, status: 'trigger-disabled' };
-    if (action === 'tick') {
+    const cadence = config.workerWake;
+    const start = cadence && timestamp(cadence.firstAt);
+    const index = cadence && now >= start ? Math.floor((now - start) / (hour * cadence.everyHours)) : -1;
+    const scheduled = action === 'watchdog' && config.allowScheduledTick === true && cadence &&
+      index >= 0 && index < cadence.maxWakes && index > (state.workerWakeIndex ?? -1);
+    if (action === 'tick' || scheduled) {
+      if (scheduled) {
+        state.workerWakeIndex = index;
+        save(state);
+      }
       // One delivery attempt. A timeout is ambiguous and must not dispatch an extra cycle.
       await readTargeted(() => api.runtime('observation', JSON.stringify({ observedAt: sample.observedAt,
         grossUsageUsd: billing.estimatedGrossUsd, remainingAllowanceUsd: sample.remainingAllowanceUsd,
         plan: sample.plan, cycleEnd: sample.cycleEnd })));
       await readTargeted(() => api.runtime('tick'));
     }
-    return { ...result, status: action === 'tick' ? 'trigger-delivered' : 'within-budget' };
+    return { ...result, status: action === 'tick' || scheduled ? 'trigger-delivered' : 'within-budget' };
   }
 
   const shutdown = state.shutdown;

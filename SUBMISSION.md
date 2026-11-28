@@ -21,6 +21,8 @@
 
 **Local evaluation.** 3,818 synthetic messages and 147 labeled profiles. Local rules matched 133 dominant categories (90.5%). All 15 acknowledged unsubscribes matched the labeled safe standing policy and zero hit protected profiles. The baseline used zero live inference calls. See [STATUS.md](STATUS.md) for context.
 
+**Private recording draft.** The 2:05 synthetic walkthrough is at `output/playwright/ghostme-demo-local.webm` in the local checkout. Run `node scripts/record-demo.mjs` after installing Playwright Chromium to regenerate it. Replace or supplement footage with verified Sprite and Jev evidence before the final submission.
+
 ## Two-to-three-minute recording script
 
 | Time | Show |

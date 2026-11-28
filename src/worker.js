@@ -119,12 +119,15 @@ export async function processMailbox({
     const fingerprint = decisionProfileFingerprint(profile);
     const prior = store.getProfile(group.id);
     let decision = prior?.fingerprint === fingerprint ? prior.decision : null;
-    if (!decision && classifier && liveRemaining > 0 && !profile.protectedSender &&
+    let fallbackAttempts = decision?.fallbackAttempts ?? 0;
+    const needsRemote = !decision || fallbackAttempts === 1;
+    if (needsRemote && classifier && liveRemaining > 0 && guard.connectorAvailable() && !profile.protectedSender &&
         guard.reserve(job.id, { inferences: 1, tokens: reserveTokens })) {
       liveRemaining -= 1;
       try {
         check();
         decision = await classifier.classify(profile, { signal });
+        fallbackAttempts = 0;
         if (decision.usage.inputTokens > reserveTokens) {
           if (!guard.reserve(job.id, { tokens: decision.usage.inputTokens - reserveTokens })) {
             guard.pause('TypeSafe token estimate exceeded the remaining limit');
@@ -137,10 +140,17 @@ export async function processMailbox({
           guard.pause(error.status === 402 ? 'TypeSafe prepaid credit exhausted' : 'TypeSafe connector authorization failed');
           check();
         }
+        if (error.retryable) guard.deferConnector(now() + Math.max(60_000, error.retryAfterMs ?? 0));
+        liveRemaining = 0;
+        fallbackAttempts += 1;
+        decision = null;
         store.record('classifier', 'TypeSafe decision unavailable. Local rules used for this profile.');
       }
     }
-    if (!decision) decision = await (synthetic ? localClassifier : privateClassifier).classify(profile, { signal });
+    if (!decision) {
+      const result = await (synthetic ? localClassifier : privateClassifier).classify(profile, { signal });
+      decision = fallbackAttempts ? { ...result, fallbackAttempts } : result;
+    }
     const [status, reason, eligible] = policy(profile, group, decision, store) ?? [];
     const data = {
       name: group.name, domain: group.domain, sender: group.sender, senderCategory: group.senderCategory,

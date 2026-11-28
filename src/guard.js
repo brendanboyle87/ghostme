@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 export const deploymentExpiration = '2026-12-02T05:05:00Z';
 export const dayMs = 86_400_000;
 export const cycleMs = 5 * 60_000;
+const recurringJobMs = 6 * 60 * 60_000;
 const usdPrecision = 1_000_000;
 const coldStoragePerHour = 0.000027;
 const hotHour = 0.0385 + 4 * 0.021875 + 0.000683;
@@ -138,6 +139,12 @@ export function openGuard(filename, { now = Date.now, expiresAt = Infinity, runt
     pause,
     visit: id => id && visit.get(id, now()),
     reserve: (id, units) => transaction(() => reserveInside(id, units)),
+    connectorAvailable: () => Number(get('connector-cooldown-until')) <= now(),
+    deferConnector(until) {
+      transaction(() => {
+        if (until > Number(get('connector-cooldown-until'))) save.run('connector-cooldown-until', String(until));
+      });
+    },
     allowPublicRequest(id) {
       return transaction(() => {
         const bucket = Math.floor(now() / 60_000);
@@ -177,8 +184,8 @@ export function openGuard(filename, { now = Date.now, expiresAt = Infinity, runt
     due() {
       const time = now();
       return transaction(() => {
-        db.prepare('UPDATE visits SET day = day + 1, due = ?, followup = 0 WHERE followup > 0 AND followup <= ? AND expires > ?')
-          .run(time, time, time);
+        db.prepare('UPDATE visits SET day = day + 1, due = ?, followup = ? WHERE followup > 0 AND followup <= ? AND expires > ?')
+          .run(time, time + recurringJobMs, time, time);
         return db.prepare('SELECT * FROM visits WHERE expires > ? AND due > 0 AND due <= ? ORDER BY due, id LIMIT 1').get(time, time);
       });
     },

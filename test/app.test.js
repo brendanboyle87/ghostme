@@ -206,3 +206,18 @@ test('global quota and billing breaker latch across restart and billing rollover
   assert.match(guard.stopped(), /cutoff/);
   guard.close();
 });
+
+test('the durable worker lease prevents overlapping processing across connections', t => {
+  const h = harness(t);
+  const filename = join(h.directory, 'lease.sqlite');
+  const first = openGuard(filename, { now: h.now });
+  const second = openGuard(filename, { now: h.now });
+  t.after(() => { first.close(); second.close(); });
+  const id = first.openVisit();
+  const job = first.due();
+  const lease = first.startJob(id);
+  assert.ok(lease);
+  assert.equal(second.startJob(id), null);
+  first.finishJob(lease, job);
+  assert.ok(second.startJob(id));
+});

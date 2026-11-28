@@ -38,14 +38,14 @@ try {
   }
 
   await page.getByRole('button', { name: 'Activate demo agent' }).waitFor();
-  await caption('GhostMe · Local Hacksgiving demo · Fictional inbox and companies', 9000);
+  await caption('GhostMe · Local Hacksgiving demo · Fictional inbox and companies', 11000);
   await caption('Alex delegates a standing privacy mission once.', 8500);
   await page.getByRole('button', { name: 'Activate demo agent' }).click();
   await page.waitForFunction(() => Number(document.querySelector('#metric-complete').textContent) > 0);
   await caption('GhostMe scans metadata and takes authorized actions without individual approvals.', 13000);
   await page.getByRole('link', { name: 'Subscriptions' }).click();
   await caption('Verified one-click requests receive actual HTTP acknowledgments from simulated companies.', 10500);
-  await page.getByRole('heading', { name: 'Needs review', exact: true }).scrollIntoViewIfNeeded();
+  await page.locator('#review-heading').scrollIntoViewIfNeeded();
   const unsafe = page.getByRole('button', { name: 'Always keep Suspicious Sender' });
   await unsafe.scrollIntoViewIfNeeded();
   await caption('An unsafe sender goes to the exception center. GhostMe does not visit its URL.', 10500);
@@ -69,7 +69,7 @@ try {
   await caption('FitTrack reports completion. Wander Club stays open so Alex can review its rewards.', 13500);
   await page.reload();
   await fitTrack.getByText('Company reported completion', { exact: true }).waitFor();
-  await caption('Preferences, actions, and the finished case are durable. This recording uses local synthetic rules.', 14500);
+  await caption('Preferences, actions, and the finished case are durable. This recording uses local synthetic rules.', 21000);
   await context.close();
   await video.saveAs(destination);
   console.log(destination);

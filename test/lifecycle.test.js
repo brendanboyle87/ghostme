@@ -175,6 +175,20 @@ test('only an authorized due trigger passes a conservative observation and fires
   equal(observation.cycleEnd, billing.cycleEnd);
 });
 
+test('the watchdog wakes a pinned worker only at authorized recurring slots and persists its cap', async () => {
+  const target = { ...config, workerWake: { firstAt: moment, everyHours: 6, maxWakes: 2 } };
+  const active = fixture({ target });
+  const start = Date.parse(moment);
+  const sixHours = 21_600_000;
+  equal((await active.run('watchdog', { now: start - 1000 })).status, 'within-budget');
+  equal((await active.run('watchdog')).status, 'trigger-delivered');
+  equal((await active.run('watchdog', { now: start + 7_200_000 })).status, 'within-budget');
+  equal((await active.run('watchdog', { now: start + sixHours })).status, 'trigger-delivered');
+  equal((await active.run('watchdog', { now: start + 2 * sixHours })).status, 'within-budget');
+  equal(active.state.workerWakeIndex, 1);
+  equal(active.mutations.filter(value => value[0] === 'tick').length, 2);
+});
+
 test('supported CLI request adapters keep explicit target scope and strip response bodies from errors', async () => {
   const commands = [];
   const api = management(config, async (_bin, args) => {

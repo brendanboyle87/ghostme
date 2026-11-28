@@ -63,7 +63,7 @@ The available desktop application tool supports standalone local recurring sched
 ## Install in the desktop app
 
 1. Open the GhostMe local project folder in the desktop app. Open **Scheduled** in the sidebar. Create a **standalone** scheduled task for each of the prompts below. You can also ask from the project chat to create each as a standalone local scheduled task. Select the canonical local project checkout. A separately created worktree will not have the private `.ghostme/lifecycle/` configuration. [Codex project-scoped Scheduled tasks](https://learn.chatgpt.com/docs/automations?surface=app)
-2. Set the schedule from the table. If the installed editor uses custom recurrence, select a two-hour interval for the watchdog and daily at the indicated time for date-guarded shutdown and verification. Confirm that the editor displays America/New_York local time and the correct next run. Use your default local permission profile if it allows the narrow project and provider access these tasks need unattended.
+2. Use the existing three paused tasks if they are visible. Create only a task that is missing. Set the schedule from the table. If the installed editor uses custom recurrence, select a two-hour interval for the watchdog and daily at the indicated time for date-guarded shutdown and verification. Confirm that the editor displays America/New_York local time and the correct next run. Use your default local permission profile if it allows the narrow project and provider access these tasks need unattended.
 3. Before activating the management schedules, use the same local standalone task execution environment to run the following read-only preflight prompt. Create a temporary verification schedule if the desktop app has no manual run control. In the temporary task result, verify the actual project directory, Node, authorization, and identity. Retire the temporary task after verification.
 
    ```text
@@ -71,6 +71,10 @@ The available desktop application tool supports standalone local recurring sched
    ```
 
 4. Confirm the names, schedules, execution environment, and read-only smoke-test result in **Scheduled**. In the deployment record, note the tested account, authorized controls, and any steps that still require manual review. If a fresh authenticated desktop run cannot complete the preflight, keep the deployment private and arrange the owner’s manual shutdown. The in-app expiry blocks work even if the host computer is asleep, while only Fly management can change the provider URL or stop its service externally.
+
+### Authorized autonomous wake
+
+When approving a bounded recurring worker wake, set `allowScheduledTick` and add `workerWake` with an approved UTC `firstAt`, `everyHours: 6`, and `maxWakes: 16` in the ignored target record. The watchdog first checks billing, the authorization, the immutable target, and the inventory. It sends at most one authenticated wake for each eligible slot and persists its dispatch before issuing it. The app may sleep between jobs. A timed-out delivery is ambiguous and is left to the next slot. Verify a real wake with the private dashboard closed before claiming hosted autonomy.
 
 ### GhostMe Cost Watchdog prompt
 
