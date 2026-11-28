@@ -9,3 +9,4 @@
 | Use live Jev only for synthetic profiles while Gmail/provider terms are unresolved | Keep Gmail-derived data out of external inference. The official connector retains the provider key. |
 | Use short Tasks API holds only for work in progress | Sprite services may suspend when idle. The agent needs a verified scheduled or event-driven wake, with no keep-alive loop. |
 | Pause and restrict access on stale billing evidence | A local estimate can stop app-controlled work, while Fly continues to control billing and storage. |
+| Surface only review items with a decision or concrete safety or delivery concern | Lists without a supported one-click action stay visible in Subscriptions without filling the review queue. Hosting shutdown stays in the owner runbook and lifecycle tooling; the visitor sees an availability state. |

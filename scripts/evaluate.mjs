@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { buildPanelFixtures, safeUnsubscribeCandidate } from '../src/email.js';
 import { readConfig, startApp } from '../src/server.js';
 import { preferenceDefaults } from '../src/store.js';
@@ -16,8 +17,14 @@ try {
   });
   if (activation.status !== 202) throw new Error('Could not activate evaluation session');
   const cookie = activation.headers.get('set-cookie').split(';')[0];
+  const status = () => fetch(origin + '/api/status', { headers: { cookie } }).then(r => r.json());
   await app.agent.tick();
-  const state = await fetch(origin + '/api/status', { headers: { cookie } }).then(r => r.json());
+  let state = await status();
+  for (let attempt = 0; attempt < 20 && (state.totals.queued || state.totals.in_flight); attempt++) {
+    await delay(100);
+    state = await status();
+  }
+  if (state.totals.queued || state.totals.in_flight) throw new Error('Evaluation did not finish processing');
 
   const truth = new Map();
   for (const message of buildPanelFixtures()) {
@@ -54,6 +61,9 @@ try {
     protectedCategoryFalsePositives: completed.filter(item => truth.get(item.id)?.protected).length,
     protectedMessages: state.protectedCount,
     exceptions: state.totals.review ?? 0,
+    reviewCategories: Object.fromEntries(Object.entries(Object.groupBy(state.actions.filter(action => action.status === 'review'),
+      action => action.reviewKind ?? 'unclassified')).map(([reason, actions]) => [reason, actions.length])),
+    manualOptOuts: state.profiles.filter(profile => profile.status === 'manual').length,
     inferenceRequests: 0,
     liveFallbackCount: 0,
     liveInferenceLatencyMs: null,

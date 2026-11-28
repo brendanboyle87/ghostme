@@ -62,18 +62,18 @@ export function safeUnsubscribeCandidate(message) {
     (sender.domain === signingDomain || sender.domain.endsWith(`.${signingDomain}`)) && signedHeaders.has('from');
   const listId = signedBySender && signedHeaders.has('list-id') ? signedListId(message.listId) : null;
   if (listId) base.listKey = `list:${signingDomain}:${listId}`;
-  if (!message.unsubscribe) return { ...base, eligible: false, reason: 'No unsubscribe header' };
+  if (!message.unsubscribe) return { ...base, eligible: false, unavailable: 'no-method', reason: 'No unsubscribe header' };
   if (typeof message.unsubscribePost !== 'string' || message.unsubscribePost.trim() !== ONE_CLICK) {
-    return { ...base, eligible: false, reason: 'Mailing list requires manual unsubscribe' };
+    return { ...base, eligible: false, unavailable: 'manual-method', reason: 'Mailing list requires manual unsubscribe' };
   }
   if (!signedBySender || REQUIRED_SIGNATURE_HEADERS.some(header => !signedHeaders.has(header))) {
-    return { ...base, eligible: false, reason: 'Unsubscribe headers lack a verified sender signature' };
+    return { ...base, eligible: false, unavailable: 'safety', reason: 'The sender’s signature could not verify the unsubscribe instructions' };
   }
   if (message.labels?.some?.(label => label === 'SPAM' || label === 'TRASH')) {
-    return { ...base, eligible: false, reason: 'Spam and trashed messages are excluded' };
+    return { ...base, eligible: false, unavailable: 'excluded', reason: 'Spam and trashed messages are excluded' };
   }
   const url = unsubscribeUrl(message.unsubscribe);
-  if (!url) return { ...base, eligible: false, reason: 'No safe one-click HTTPS destination' };
+  if (!url) return { ...base, eligible: false, unavailable: 'safety', reason: 'The unsubscribe link did not pass safety checks' };
   const candidate = { ...base, eligible: true, reason: 'Verified one-click unsubscribe' };
   // A recipient-specific URL should never appear in serialized activity or saved preferences.
   Object.defineProperty(candidate, 'url', { value: url.href });
@@ -86,15 +86,17 @@ const dayMs = 86_400_000;
 const maxTimelineDay = 3650;
 const demoPersona = 'Alex Morgan';
 
-const promoSubjects = [
-  name => `${name} weekly digest`,
-  name => `${name} flash sale: 30% off`,
-  name => `Weekend deals from ${name}`,
-  name => `${name} newsletter and upcoming events`,
-  name => `${name} just for you`,
-  name => `Your early access at ${name}`,
-  name => `${name} new arrivals`,
-];
+const promoSubjects = {
+  retail: ['A weekend sale, while stock lasts', 'Just dropped: the spring collection', 'Free shipping offer through Sunday', 'New arrivals for your wish list', 'Your members-only discount', 'Back in stock', 'Last chance to redeem your coupon'],
+  technology: ['The weekly digest: what shipped', 'Newsletter: five links worth your time', 'Notes from the latest release', 'Monthly roundup: tools we tried'],
+  travel: ['Weekend fare deals you can still book', 'Your summer travel newsletter', 'Early-bird offer on off-season stays', 'Three places on our list this month'],
+  restaurant: ['Tonight only: an offer for two', 'Your lunch coupon is inside', 'The spring menu is here', 'Weekend takeout deals', 'Join us for the new menu'],
+  software: ['Upgrade offer ends Friday', 'Monthly roundup: tips and shortcuts', 'Free trial savings for your team', 'New templates for your workspace', 'Renewal discount for annual plans'],
+  finance: ['The monthly finance newsletter', 'A savings offer for new members', 'Money news roundup'],
+  jobs: ['New listings in your area', 'Weekly jobs digest', 'Your saved search has new results'],
+  social: ['Community newsletter: this month’s events', 'Your weekly highlights digest', 'A few conversations you missed', 'Early registration offer for members'],
+  other: ['News and events in our monthly digest', 'An invitation for subscribers', 'Member discount for our spring event', 'Upcoming dates for your calendar'],
+};
 
 function observation(company, serial, day, type, groundTruth, subject) {
   const { id, name, domain } = company;
@@ -102,9 +104,9 @@ function observation(company, serial, day, type, groundTruth, subject) {
   const secondary = listed && id === 'the-daily-byte' && day < 0 && serial % 13 === 11;
   const method = secondary ? 'landing' : company.method;
   const labels = [listed ? 'CATEGORY_PROMOTIONS' : 'CATEGORY_UPDATES'];
-  const read = type === 'transaction' || type === 'account' || company.id === 'the-daily-byte' || serial % 9 === 0;
-  const starred = !['peak-outfitters', 'deal-planet'].includes(company.id) &&
-    serial % (company.id === 'the-daily-byte' ? 6 : 31) === 0;
+  const read = type === 'transaction' || type === 'account' ||
+    serial % (company.liked ? 4 : 9 + company.history % 5) < (company.liked ? 3 : 1);
+  const starred = Boolean(company.liked && listed && serial % 13 === 0) || type === 'transaction' && serial % 7 === 0;
   const important = type === 'security' || type === 'transaction' && serial % 3 === 0;
   if (!read) labels.push('UNREAD');
   if (starred) labels.push('STARRED');
@@ -130,6 +132,7 @@ function observation(company, serial, day, type, groundTruth, subject) {
     authResults: { dkim: { verified: method !== 'unverified', domain, signedHeaders: [...REQUIRED_SIGNATURE_HEADERS, 'list-id'] } },
     senderCategory: company.category,
     company: name,
+    companyDescription: company.description,
     companyId: id,
     simDay: day,
     simulationDay: day,
@@ -142,10 +145,12 @@ function observation(company, serial, day, type, groundTruth, subject) {
 
 function profileObservation(company, serial, daysAgo) {
   if (serial === 0 && !company.protected && !['suspicious-sender', 'mystery-deals'].includes(company.id)) {
-    return observation(company, serial, daysAgo, 'account', 'account', `Welcome to your account at ${company.name}`);
+    const subject = company.dormant ? `Welcome to your account at ${company.name}` : 'Verify your email to finish signing up';
+    return observation(company, serial, daysAgo, 'account', 'account', subject);
   }
   if (company.protected || serial % 17 === 1 && !company.dormant) {
-    const subject = company.protected ? 'Your account statement is ready' : `Payment confirmation from ${company.name}`;
+    const subject = company.protected ? 'Your account statement is ready' :
+      ['Your receipt is ready', 'Your order shipped', 'Payment confirmation for your purchase'][serial % 3];
     return observation(company, serial, daysAgo, 'transaction', 'transactional', subject);
   }
   if (serial % 29 === 2 && !company.dormant) {
@@ -157,7 +162,8 @@ function profileObservation(company, serial, daysAgo) {
   if (serial % 19 === 3) {
     return observation(company, serial, daysAgo, 'ambiguous', 'uncertain', `An update from ${company.name}`);
   }
-  return observation(company, serial, daysAgo, 'promotion', 'marketing', promoSubjects[serial % promoSubjects.length](company.name));
+  const subjects = promoSubjects[company.category];
+  return observation(company, serial, daysAgo, 'promotion', 'marketing', subjects[(serial + company.history) % subjects.length]);
 }
 
 const historical = DEMO_COMPANIES.flatMap(company => Array.from({ length: company.history }, (_, serial) => {

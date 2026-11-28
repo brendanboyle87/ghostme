@@ -34,7 +34,7 @@ flowchart LR
     B["Real UTC expiry and budget guard"] --> W
 ```
 
-The synthetic provider contains 3,818 labeled historical messages from 73 fictional companies. An authenticated internal HTTP POST changes each simulated subscription. FitTrack returns a provider-reported deletion outcome. Wander Club is escalated because it may hold rewards. Production one-click validation remains separate from the simulated endpoints.
+The synthetic provider contains 3,849 labeled historical messages from 73 fictional companies. An authenticated internal HTTP POST changes each simulated subscription. FitTrack returns a provider-reported deletion outcome. Wander Club is escalated because it may hold rewards. Production one-click validation remains separate from the simulated endpoints. The default demo completes 32 verified unsubscribes and surfaces six explicit review items. Lists without a supported automatic opt-out stay under **Manual opt-outs** in Subscriptions.
 
 The Gmail adapter requests `gmail.metadata` for a dedicated test mailbox. It uses local classification, an encrypted credential vault, and owner-only routes. Google metadata does not attest that the unsubscribe headers were covered by a verified DKIM signature, so Gmail-side network unsubscribe stays in review. See [Gmail setup](MANUAL_SETUP.md#optional-gmail-test-mailbox).
 

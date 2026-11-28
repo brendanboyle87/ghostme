@@ -172,7 +172,7 @@ const unauth = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout
 const auth = await fetch(url, { headers: { authorization }, redirect: 'error', signal: AbortSignal.timeout(5000) });
 if (unauth.status !== 401 || !auth.ok) process.exit(1);
 const { gate } = await auth.json();
-if (gate?.state === 'expired' || gate?.reason) process.exit(1);
+if (gate?.state !== 'active') process.exit(1);
 console.log(JSON.stringify({ ownerAccess: auth.status, unauthenticatedAccess: unauth.status, gate: gate?.state }));`;
 
 const modelCheck = `const url = process.env.GHOSTME_TYPESAFE_ENDPOINT + '/v1/models';

@@ -57,25 +57,39 @@
     <div class="columns">
       <div class="primary">
         <section class="panel" aria-labelledby="activity-heading">
-          <div class="panel-heading"><h2 id="activity-heading">Agent activity</h2></div>
+          <div class="panel-heading"><h2 id="activity-heading" tabindex="-1">Agent activity</h2></div>
           <div id="history-list" class="rows"><p class="empty">Completed actions will appear here.</p></div>
         </section>
         <section class="panel" aria-labelledby="review-heading">
-          <div class="panel-heading"><h2 id="review-heading">Needs review</h2><span id="review-count" class="count">0</span></div>
+          <div class="panel-heading"><h2 id="review-heading" tabindex="-1">Needs review</h2><span id="review-count" class="count">0</span></div>
+          <details id="review-guide" class="review-guide" hidden>
+            <summary>Why these need you</summary>
+            <dl>
+              <div><dt>Your preference</dt><dd>GhostMe verified a one-click opt-out. Your settings ask you to decide whether to use it.</dd></div>
+              <div><dt>Unclear purpose</dt><dd>The email could be useful or important. GhostMe leaves it alone.</dd></div>
+              <div><dt>Safety check</dt><dd>The sender or link could not be verified. GhostMe blocks automatic action.</dd></div>
+              <div><dt>Unconfirmed outcome</dt><dd>GhostMe could not confirm the previous request. It avoids sending a duplicate.</dd></div>
+            </dl>
+          </details>
           <div id="review-list" class="rows"><p class="empty">Waiting for the first scan.</p></div>
         </section>
         <section class="panel" aria-labelledby="subscriptions-heading">
-          <div class="panel-heading"><h2 id="subscriptions-heading">Subscriptions</h2></div>
+          <div class="panel-heading"><h2 id="subscriptions-heading" tabindex="-1">Subscriptions</h2></div>
           <div id="subscription-list" class="rows"><p class="empty">Discovered lists will appear here.</p></div>
+          <details id="manual-opt-outs" class="manual-opt-outs" hidden>
+            <summary id="manual-summary">Manual opt-outs</summary>
+            <p>These lists have no verified one-click opt-out. GhostMe leaves them alone, and you can handle them whenever you like.</p>
+            <div id="manual-list" class="rows"></div>
+          </details>
         </section>
         <section class="panel" aria-labelledby="cases-heading">
-          <div class="panel-heading"><h2 id="cases-heading">Digital footprint and privacy cases</h2></div>
+          <div class="panel-heading"><h2 id="cases-heading" tabindex="-1">Digital footprint and privacy cases</h2></div>
           <div id="case-list" class="case-list"><p class="empty">GhostMe will look for registration evidence.</p></div>
         </section>
       </div>
       <aside class="secondary">
         <section class="panel" aria-labelledby="preferences-heading">
-          <div class="panel-heading"><h2 id="preferences-heading">Preferences</h2></div>
+          <div class="panel-heading"><h2 id="preferences-heading" tabindex="-1">Preferences</h2></div>
           <div class="panel-body">
             <label class="toggle-line">
               <span><strong>Automatic unsubscribe</strong><small>Applies to verified marketing lists.</small></span>
@@ -86,7 +100,10 @@
               <div class="form-line"><input id="keep-value" placeholder="Sender or domain" required maxlength="254" autocomplete="off"><button type="submit">Add</button></div>
             </form>
             <ul id="keep-list" class="keep-list" aria-label="Keep preferences"></ul>
-            <details><summary>Category preferences</summary><div id="category-list" class="category-list"></div></details>
+            <details><summary>Category preferences</summary>
+              <p class="preference-help">Keep preserves the list. Review asks you about a verified opt-out. Remove lets GhostMe unsubscribe from verified marketing automatically. Protected mail is always kept.</p>
+              <div id="category-list" class="category-list"></div>
+            </details>
           </div>
         </section>
         <section class="panel" aria-labelledby="worker-heading">
@@ -95,13 +112,11 @@
             <div><dt>Mailbox</dt><dd>Synthetic inbox</dd></div>
             <div><dt>Classifier</dt><dd id="classifier">Loading</dd></div>
             <div><dt>Last scan</dt><dd id="heartbeat">Waiting</dd></div>
-            <div><dt>Next scheduled task</dt><dd id="next-due">Waiting</dd></div>
+            <div><dt>Next inbox scan</dt><dd id="next-due">Waiting</dd></div>
             <div><dt>Protected messages</dt><dd id="protected">0</dd></div>
             <div><dt>Potential accounts</dt><dd id="account-count">0</dd></div>
             <div><dt>Open privacy cases</dt><dd id="open-cases">0</dd></div>
             <div><dt>Email bodies accessed</dt><dd id="bodies">0</dd></div>
-            <div id="budget-row" hidden><dt>Reserved tokens</dt><dd id="budget"></dd></div>
-            <div id="expiry-row" hidden><dt>Expires</dt><dd id="expiry"></dd></div>
           </dl>
         </section>
       </aside>

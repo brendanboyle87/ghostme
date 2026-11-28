@@ -45,17 +45,23 @@ test('approved standing mission runs the actual synthetic company request and re
   const [code, , cookie] = await request('/api/activate', { json: { authorize: true } });
   assert.equal(code, 202);
   await app.agent.tick();
+  h.setTime(initialTime + 101);
+  await app.agent.tick();
   const snapshot = (await request('/api/status', { cookie }))[1];
   assert.ok(snapshot.mailCount >= 3000 && snapshot.mailCount <= 5000);
   assert.ok(snapshot.protectedCount > 0);
   assert.ok(snapshot.totals.complete > 0);
   assert.ok(snapshot.totals.kept > 0);
   assert.ok(snapshot.totals.review > 0);
+  assert.ok(snapshot.totals.complete >= 4 * snapshot.totals.review);
   assert.equal(snapshot.bodiesAccessed, 0);
   assert.ok(snapshot.profiles.some(profile => profile.name === 'The Daily Byte' && profile.preference === 'keep'));
   assert.ok(snapshot.actions.some(action => action.label === 'Peak Outfitters' && action.status === 'complete'));
   assert.ok(snapshot.actions.some(action => action.label === 'Suspicious Sender' && action.status === 'review' && !action.eligible));
+  assert.ok(snapshot.profiles.some(profile => profile.name === 'Studio Notes' && profile.status === 'manual'));
+  assert.equal(snapshot.actions.some(action => action.label === 'Studio Notes' && action.status === 'review'), false);
   const unsafe = snapshot.actions.find(action => action.label === 'Suspicious Sender' && action.status === 'review');
+  assert.equal(unsafe.reviewKind, 'safety');
   assert.equal((await request('/api/review', { cookie, json: { id: unsafe.id, allow: true } }))[0], 409);
   assert.equal((await request('/api/preferences', { cookie, json: { kind: 'category', value: 'retail', preference: 'keep' } }))[0], 200);
 
@@ -109,6 +115,27 @@ test('session isolation, CSRF and durable quotas are checked on the public demo 
   assert.equal((await request('/api/status', { cookie: alice }))[1].keep.length, 0);
 });
 
+test('a category decision resolves verified opt-outs together and leaves unsafe instructions blocked', async t => {
+  const h = harness(t);
+  const app = await startApp({ config: readConfig({ PORT: '0', GHOSTME_DATA_DIR: h.directory }), now: h.now });
+  t.after(() => app.close());
+  const request = client(app);
+  const [, , cookie] = await request('/api/activate', { json: { authorize: true } });
+  await app.agent.tick();
+  h.setTime(initialTime + 101);
+  await app.agent.tick();
+  const initial = (await request('/api/status', { cookie }))[1];
+  assert.ok(initial.actions.some(action => action.label === 'Tabletop Town' && action.reviewKind === 'preference'));
+  assert.equal((await request('/api/preferences', { cookie, json: {
+    kind: 'category', value: 'social', preference: 'remove'
+  } }))[0], 200);
+  await app.agent.tick();
+  const updated = (await request('/api/status', { cookie }))[1];
+  assert.ok(updated.totals.complete > initial.totals.complete);
+  assert.ok(updated.actions.some(action => action.label === 'Tabletop Town' && action.status === 'complete'));
+  assert.ok(updated.actions.some(action => action.label === 'Suspicious Sender' && action.reviewKind === 'safety' && !action.eligible));
+});
+
 test('configured private app rejects unauthenticated entry and stops all mutation at real UTC expiration', async t => {
   const h = harness(t);
   const password = 'z'.repeat(30);
@@ -120,7 +147,9 @@ test('configured private app rejects unauthenticated entry and stops all mutatio
   const request = client(app);
   assert.equal((await request('/api/status'))[0], 401);
   const headers = { Authorization: `Basic ${Buffer.from(`ghostme:${password}`).toString('base64')}` };
-  assert.equal((await request('/api/status', { headers }))[0], 200);
+  const [activeStatus, activeState] = await request('/api/status', { headers });
+  assert.equal(activeStatus, 200);
+  assert.deepEqual(activeState.gate, { state: 'active' });
   h.setTime(Date.parse(expiration));
   const [status, state] = await request('/api/status', { headers });
   assert.equal(status, 410);

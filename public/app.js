@@ -7,7 +7,11 @@ const categories = {
 const eventNames = {
   kept: 'Preserved', queued: 'Matched standing mission', unsubscribe: 'Unsubscribed',
   review: 'Needs review', preference: 'Preference saved', classifier: 'Classifier notice',
-  guard: 'Agent paused', privacy: 'Privacy case'
+  followup: 'Monitoring', privacy: 'Privacy case'
+};
+const reviewNames = {
+  preference: 'Your preference', uncertain: 'Unclear purpose',
+  safety: 'Safety check', verification: 'Unconfirmed outcome', manual: 'Manual opt-out'
 };
 const caseStates = {
   'candidate-identified': 'Potential account', 'research-pending': 'Researching',
@@ -20,6 +24,8 @@ let current;
 let working = false;
 let refreshTimer;
 let contentKey = '';
+const sectionNav = document.querySelector('.sections');
+const sectionLinks = [...sectionNav.querySelectorAll('a')];
 
 function el(tag, content, className) {
   const node = document.createElement(tag);
@@ -51,6 +57,27 @@ function feedback(message) {
   }
 }
 
+function jumpToSection(link) {
+  const target = link && $(link.hash.slice(1));
+  if (!target || $('dashboard').hidden) return;
+  $('dashboard').style.setProperty('--jump-inset', `${sectionNav.offsetHeight + 16}px`);
+  for (const item of sectionLinks) {
+    if (item === link) item.setAttribute('aria-current', 'location');
+    else item.removeAttribute('aria-current');
+  }
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: 'start' });
+}
+
+sectionNav.addEventListener('click', event => {
+  const link = event.target.closest('a');
+  if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  if (location.hash !== link.hash) history.pushState(null, '', link.hash);
+  jumpToSection(link);
+});
+window.addEventListener('hashchange', () => jumpToSection(sectionLinks.find(link => link.hash === location.hash)));
+
 async function api(route, json) {
   const response = await fetch(route, json === undefined ? undefined : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(json)
@@ -60,10 +87,12 @@ async function api(route, json) {
   return data;
 }
 
-function row(title, subtitle, controls) {
+function row(title, subtitle, controls, reviewKind) {
   const item = el('article');
   const copy = el('div');
-  copy.append(el('h3', title), el('p', subtitle));
+  copy.append(el('h3', title));
+  if (reviewKind) copy.append(el('p', reviewKind, 'review-kind'));
+  copy.append(el('p', subtitle));
   item.append(copy);
   if (controls?.length) {
     const actions = el('div', undefined, 'row-actions');
@@ -111,16 +140,20 @@ function privacyCase(item) {
 }
 
 function render(data) {
+  const openingDashboard = data.activated && $('dashboard').hidden;
   current = data;
-  const reason = data.gate?.reason;
+  const unavailable = data.gate?.state !== 'active';
   $('landing').hidden = Boolean(data.activated);
   $('dashboard').hidden = !data.activated;
-  $('activate').disabled = Boolean(reason);
-  if (reason) feedback(reason);
+  $('activate').disabled = unavailable;
+  if (unavailable) feedback(data.gate?.state === 'expired' ? 'This demo is no longer available.' : 'GhostMe is temporarily paused.');
   if (!data.activated) return;
+  if (openingDashboard && location.hash) {
+    requestAnimationFrame(() => jumpToSection(sectionLinks.find(link => link.hash === location.hash)));
+  }
 
-  set('agent-status', reason ? 'Paused' : data.autonomous ? 'Agent active' : 'Review first');
-  $('agent-status').parentNode.dataset.paused = String(Boolean(reason) || !data.autonomous);
+  set('agent-status', unavailable ? 'Paused' : data.autonomous ? 'Agent active' : 'Review first');
+  $('agent-status').parentNode.dataset.paused = String(unavailable || !data.autonomous);
   set('metric-scanned', data.mailCount.toLocaleString());
   set('metric-complete', data.totals.complete ?? 0);
   set('metric-review', data.totals.review ?? 0);
@@ -134,40 +167,48 @@ function render(data) {
   set('bodies', data.bodiesAccessed);
   set('classifier', data.liveConfigured && !data.liveDecisions ? 'Synthetic rules · awaiting Jev' : data.classifier);
   $('autonomous').checked = data.autonomous;
-  $('autonomous').disabled = Boolean(reason);
-  $('budget-row').hidden = !data.liveConfigured;
-  set('budget', data.gate.usedTokens.toLocaleString());
-  $('expiry-row').hidden = !data.expiresAt;
-  set('expiry', textDate(data.expiresAt));
-  document.querySelectorAll('[data-days], #reset').forEach(node => { node.disabled = Boolean(reason); });
+  $('autonomous').disabled = unavailable;
+  document.querySelectorAll('[data-days], #reset').forEach(node => { node.disabled = unavailable; });
 
   const key = JSON.stringify([data.events, data.actions, data.profiles, data.keep, data.categoryRules, data.cases]);
   if (key === contentKey) return;
   contentKey = key;
 
-  replace('history-list', data.events.slice(0, 8).map(event =>
+  replace('history-list', data.events.filter(event => event.kind !== 'guard').slice(0, 8).map(event =>
     row(eventNames[event.kind] ?? event.kind, event.note, [el('time', textDate(event.created), 'action-status')])),
   'GhostMe is waiting to report its first action.');
 
-  replace('review-list', data.actions.filter(item => item.status === 'review').map(item => {
+  const reviewItems = data.actions.filter(item => item.status === 'review');
+  const profileById = new Map(data.profiles.map(profile => [profile.id, profile]));
+  $('review-guide').hidden = !reviewItems.length;
+  replace('review-list', reviewItems.map(item => {
     const actions = [];
-    if (item.eligible) actions.push(button('Approve', () => mutate('/api/review', { id: item.id, allow: true }), `Approve ${item.label}`));
+    if (item.eligible) actions.push(button('Unsubscribe', () => mutate('/api/review', { id: item.id, allow: true }), `Approve unsubscribe from ${item.label}`));
     actions.push(button('Always keep', () => mutate('/api/preferences', {
       kind: 'list', listId: item.id, preference: 'keep'
     }), `Always keep ${item.label}`));
     actions.push(button('Dismiss', () => mutate('/api/review', { id: item.id, allow: false }), `Dismiss ${item.label}`));
-    return row(item.label, item.reason, actions);
+    const profile = profileById.get(item.id);
+    const reason = item.reviewKind === 'preference' && profile?.preference === 'review'
+      ? `${categories[profile.senderCategory]} is set to Review` : item.reason;
+    return row(item.label, [profile?.description, reason].filter(Boolean).join(' · '), actions,
+      reviewNames[item.reviewKind] ?? 'Needs a decision');
   }), 'There are no decisions waiting for you.');
 
   const actionById = new Map(data.actions.map(action => [action.id, action]));
   replace('subscription-list', data.profiles.filter(profile =>
-    profile.decision.category === 'marketing' || actionById.get(profile.id)?.status === 'complete'
+    (profile.decision.category === 'marketing' && profile.status !== 'manual') || actionById.get(profile.id)?.status === 'complete'
   ).slice(0, 18).map(profile => {
     const state = actionById.get(profile.id)?.status ?? profile.status;
     const status = { kept: 'Kept', complete: 'Unsubscribed', queued: 'Queued', review: 'Review' }[state] ?? 'Observed';
-    return row(profile.name, `${profile.messages} messages · ${categories[profile.senderCategory] ?? 'Subscription'}`,
+    return row(profile.name, `${profile.description ?? categories[profile.senderCategory] ?? 'Subscription'} · ${profile.messages} messages`,
       [el('span', status, 'action-status')]);
   }), 'Discovered lists will appear here.');
+  const manual = data.profiles.filter(profile => profile.status === 'manual' && actionById.get(profile.id)?.status !== 'complete');
+  $('manual-opt-outs').hidden = !manual.length;
+  set('manual-summary', `Manual opt-outs (${manual.length})`);
+  replace('manual-list', manual.map(profile => row(profile.name,
+    `${profile.description ?? categories[profile.senderCategory] ?? 'Subscription'} · ${profile.messages} messages`)), 'No manual opt-outs.');
 
   $('keep-list').replaceChildren(...data.keep.map(item => {
     const li = el('li', item.value);
@@ -200,8 +241,9 @@ async function refresh(remaining = 24) {
   try {
     const data = await api('/api/status');
     render(data);
-    if (data.activated && !data.gate.reason && remaining > 0 && !document.hidden &&
-        (!data.heartbeat || (data.nextDue && data.nextDue <= Date.now()))) {
+    const pending = data.activated && (!data.heartbeat || data.totals.queued || data.totals.in_flight ||
+      (data.nextDue && data.nextDue <= Date.now() + 650));
+    if (pending && data.gate.state === 'active' && remaining > 0 && !document.hidden) {
       refreshTimer = setTimeout(() => void refresh(remaining - 1), 650);
     }
   } catch (error) {
@@ -211,7 +253,7 @@ async function refresh(remaining = 24) {
 }
 
 async function mutate(route, data, success) {
-  if (working || current?.gate?.reason) return;
+  if (working || current?.gate?.state !== 'active') return;
   working = true;
   feedback('');
   try {

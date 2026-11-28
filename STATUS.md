@@ -3,11 +3,12 @@
 ## Verified as of November 28, 2026
 
 - The original 114,822-byte v2.3 is committed unchanged at `62eea93`. SHA-256 `eb941b5189849d8147de8d230fba2b24424422c16b30d596f1bc43d90afc414a` matches the workspace and Git blob. [Private GitHub repository](https://github.com/brendanboyle87/ghostme)
-- The local demo activated Alex's standing mission, scanned 3,818 fixture messages, executed signed loopback one-click POSTs, and verified simulated acknowledgments. It kept protected mail, escalated unsafe destinations, accepted a durable preference correction, and detected later marketing from Deal Planet. The local worker processed a due job after its browser context closed.
+- The local demo activated Alex's standing mission, scanned 3,849 fixture messages, executed signed loopback one-click POSTs, and verified simulated acknowledgments. It kept protected mail, escalated unsafe destinations, accepted a durable preference correction, and detected later marketing from Deal Planet. The local worker processed a due job after its browser context closed.
+- Mobile section links focus the selected heading and keep the navigation available while scrolling. Hosting expiration and inference counters are owner-side controls. The revised exception queue describes the decision on each row and puts routine manual opt-outs in Subscriptions.
 - The controlled FitTrack policy call, exact approval, HTTP submission, and provider-reported response passed browser and integration tests. Wander Club remains in review. SQLite state and approvals survived an application restart.
 - The metadata-only Gmail adapter and owner routes passed fixture tests, including PKCE, encrypted storage, pagination, incremental Gmail history, public route isolation, and revocation. The Gmail seeder ran in dry-run mode only. No Gmail account was connected.
 - The official TypeSafeAI SDK is pinned to 0.7.0. Fixture tests verified official gateway routing, typed responses, safe structured profiles, cancellation, and honest failure reporting. The actual Jev connector has yet to be exercised on a Sprite.
-- `npm run check`, 41 Node tests, and two Playwright tests passed. The allowlisted production archive was extracted, installed with production dependencies from the local package cache, and started successfully in a clean directory.
+- `npm run check`, 42 Node tests, three Chromium Playwright journeys, and the mobile WebKit journey passed. The allowlisted production archive was extracted, installed with production dependencies from the local package cache, and started successfully in a clean directory.
 - Native Codex tasks were saved and verified as **paused**. The watchdog is every two hours, shutdown is scheduled for 12:05 a.m. Eastern with the December 2 **05:05 UTC** guard, and final verification is scheduled for 9:00 a.m. Eastern with the **14:00 UTC** guard. The shutdown controller passed eleven fixture tests. The approved watchdog can also deliver an authenticated worker wake on a bounded cadence. Its live scheduler and Fly permissions still need an end-to-end run against the authorized target. [Automation runbook](docs/AUTOMATIONS.md)
 - Hacksgiving closes November 29 at 11:59 p.m. Pacific. The draft is ready for final links and verification. [Official submission form](https://docs.google.com/forms/d/e/1FAIpQLSfZ_xearoDOSRXI3VjAbM4BJlObUdxSFO0SDwyZ8G6M2lapRQ/viewform)
 - A 2:05 local synthetic walkthrough was recorded and playback-checked at 1280×920. The recording is stored privately at `output/playwright/ghostme-demo-local.webm` and can be regenerated with the recording script. It contains no account credentials or live mailbox data.
@@ -16,12 +17,13 @@
 
 | Measure | Result |
 | --- | --- |
-| Synthetic messages and labeled profiles | 3,818 messages, 147 profiles |
-| Local rules dominant-category accuracy | 133 / 147 (90.5%) |
-| Acknowledged unsubscribe precision against fixture policy | 15 / 15 (100%) |
+| Synthetic messages and labeled profiles | 3,849 messages, 144 profiles |
+| Local rules dominant-category accuracy | 116 / 144 (80.6%) on the revised, mixed-history fixture set |
+| Acknowledged unsubscribe precision against fixture policy | 32 / 32 (100%) |
 | Protected-category false positives | 0 |
-| Protected messages | 881 |
-| Initial exceptions | 23 |
+| Protected messages | 842 |
+| Initial exceptions | 6 (four preference decisions and two safety checks) |
+| Manual opt-outs tracked in Subscriptions | 8 |
 | Email bodies accessed | 0 |
 | Live Jev calls or measured live inference latency | No live calls. Latency and live accuracy pending. |
 

@@ -42,9 +42,20 @@ h1 { font-size: clamp(2.2rem, 5vw, 3.4rem); line-height: 1.05; letter-spacing: -
 .panel-heading { display: flex; gap: 8px; align-items: center; min-height: 53px; padding: 11px 17px; border-bottom: 1px solid #2a3333; }
 .panel-heading h2 { font-size: 1rem; font-weight: 690; }
 .count { padding: 1px 7px; background: #352d23; color: var(--amber); border-radius: 99px; font-size: .75rem; }
-.sections { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 19px; border-bottom: 1px solid var(--border); margin-bottom: 18px; padding: 0 0 10px; }
-.sections a { color: var(--muted); font-size: .84rem; }
-.sections a:hover { color: var(--green); }
+.sections { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 0 9px; border-bottom: 1px solid var(--border); margin-bottom: 18px; padding: 4px 0; background: var(--page); }
+.sections a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; color: var(--muted); font-size: .84rem; border-radius: 6px; }
+.sections a:hover, .sections a[aria-current] { color: var(--green); background: #262030; }
+.panel-heading h2[tabindex] { scroll-margin-top: var(--jump-inset, 66px); }
+.panel-heading h2:focus-visible { outline: 1px solid var(--green); outline-offset: 3px; }
+.review-guide, .manual-opt-outs { margin: 0; padding: 10px 17px; color: var(--muted); border: 0; border-bottom: 1px solid var(--border); }
+.manual-opt-outs { border-top: 1px solid var(--border); border-bottom: 0; }
+.review-guide summary, .manual-opt-outs summary { color: var(--green); }
+.review-guide dl { display: grid; gap: 7px; margin: 9px 0 2px; }
+.review-guide dt { color: #eef2ed; font-weight: 650; }
+.review-guide dd { margin: 0; }
+.manual-opt-outs > p, .preference-help { margin-top: 8px; color: var(--muted); font-size: .8rem; }
+.manual-opt-outs .rows article { padding-right: 0; padding-left: 0; }
+.rows .review-kind { margin-bottom: 3px; color: var(--amber); font-size: .75rem; font-weight: 650; }
 .case-list article { padding: 15px 17px; }
 .case-list article + article { border-top: 1px solid #293131; }
 .case-list h3 { font-size: .96rem; margin: 0 0 4px; }
@@ -112,4 +123,9 @@ summary { cursor: pointer; }
   .metrics h2 { font-size: .69rem; }
   .metrics p { font-size: 1.5rem; }
   .rows article { padding: 11px 12px; }
+  .sections { gap: 0 3px; }
+  .sections a { padding: 0 6px; }
+  #review-list article { grid-template-columns: 1fr; gap: 7px; }
+  #review-list .row-actions { justify-content: start; }
+  #review-list button { min-height: 37px; }
 }

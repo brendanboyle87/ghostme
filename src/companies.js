@@ -15,30 +15,106 @@ const SHA256 = /^[a-f0-9]{64}$/;
 const MAX_DAY = 3650;
 
 const featured = [
-  { id: 'peak-outfitters', name: 'Peak Outfitters', category: 'retail', history: 238, method: 'one-click' },
-  { id: 'deal-planet', name: 'Deal Planet', category: 'retail', history: 302, method: 'one-click', ignoresSuppression: true },
-  { id: 'the-daily-byte', name: 'The Daily Byte', category: 'technology', history: 126, method: 'one-click' },
-  { id: 'fittrack', name: 'FitTrack', category: 'software', history: 24, method: 'landing', dormant: true },
-  { id: 'wander-club', name: 'Wander Club', category: 'travel', history: 67, method: 'one-click', rewards: true },
-  { id: 'oakwood-bank', name: 'Oakwood Bank', category: 'finance', history: 45, method: 'none', protected: true },
-  { id: 'suspicious-sender', name: 'Suspicious Sender', category: 'other', history: 18, method: 'unsafe' },
-  { id: 'studio-notes', name: 'Studio Notes', category: 'other', history: 19, method: 'mailto' },
-  { id: 'mystery-deals', name: 'Mystery Deals', category: 'retail', history: 22, method: 'unverified' },
+  { id: 'peak-outfitters', name: 'Peak Outfitters', category: 'retail', description: 'Hiking and camping gear', history: 238, method: 'one-click' },
+  { id: 'deal-planet', name: 'Deal Planet', category: 'retail', description: 'Daily deals marketplace', history: 302, method: 'one-click', ignoresSuppression: true },
+  { id: 'the-daily-byte', name: 'The Daily Byte', category: 'technology', description: 'Independent technology news', history: 126, method: 'one-click', liked: true },
+  { id: 'fittrack', name: 'FitTrack', category: 'software', description: 'Workout tracking app', history: 24, method: 'landing', dormant: true },
+  { id: 'wander-club', name: 'Wander Club', category: 'travel', description: 'Hotel rewards membership', history: 67, method: 'one-click', rewards: true },
+  { id: 'oakwood-bank', name: 'Oakwood Bank', category: 'finance', description: 'Checking and savings accounts', history: 45, method: 'none', protected: true },
+  { id: 'suspicious-sender', name: 'Suspicious Sender', category: 'other', description: 'Unsolicited giveaway mail', history: 18, method: 'unsafe' },
+  { id: 'studio-notes', name: 'Studio Notes', category: 'other', description: 'Neighborhood art classes', history: 19, method: 'mailto' },
+  { id: 'mystery-deals', name: 'Mystery Deals', category: 'retail', description: 'Discount alerts from an unverified sender', history: 22, method: 'unverified' },
 ];
 
-const locations = ['Alder', 'Birch', 'Cedar', 'Dogwood', 'Elm', 'Fern', 'Ginkgo', 'Hazel'];
-const services = [
-  ['Market', 'retail'], ['Circuit', 'technology'], ['Travel', 'travel'], ['Bistro', 'restaurant'],
-  ['Careers', 'jobs'], ['Studio', 'software'], ['Network', 'social'], ['Collective', 'other'],
-];
-const generated = locations.flatMap((location, outer) => services.map(([service, category], inner) => ({
-  id: `${location.toLowerCase()}-${service.toLowerCase()}`,
-  name: `${location} ${service}`,
-  category,
-  history: 40 + ((outer * 17 + inner * 11) % 13),
-  method: ['one-click', 'one-click', 'one-click', 'one-click', 'mailto', 'landing', 'no-header'][(outer + inner) % 7],
-  dormant: (outer * 8 + inner) % 11 === 0,
-})));
+const directory = {
+  retail: [
+    ['Morrow & Loom', 'Bedding and bath retailer', 126],
+    ['Cardinal Type', 'Screen-printed clothes', 74],
+    ['Trailspun', 'Merino hiking apparel', 92],
+    ['Little Lantern Books', 'Independent bookstore', 91, { liked: true }],
+    ['Kindlewick', 'Hand-poured candles', 39],
+    ['Linden Record Shop', 'Vinyl records and turntables', 64],
+    ['Fieldnote Gear', 'Everyday bags and travel packs', 49],
+    ['Sable & Stem', 'Seasonal flower delivery', 31],
+    ['Boxcar Bikes', 'Bicycle shop and repair', 39],
+    ['Nectar Studio', 'Ceramics and housewares', 37, { method: 'landing' }],
+    ['Milltown Supply', 'Workwear and tools', 28],
+    ['Roomtone', 'Headphones and audio equipment', 27],
+    ['Bright Pollen', 'Gardening supplies', 71],
+    ['Parchment Press', 'Stationery and notebooks', 59],
+    ['Aster Kicks', 'Running shoes', 84],
+    ['Gripline', 'Climbing gear', 56],
+    ['Dawnwell', 'Skin care products', 43],
+    ['Juniper Cat Co.', 'Cat food and accessories', 32],
+    ['Fable Thread', 'Sewing patterns and fabric', 61],
+    ['Paper Finch', 'Greeting cards and gifts', 54, { method: 'mailto' }],
+  ],
+  restaurant: [
+    ['Salt Wharf', 'Seafood restaurant', 41],
+    ['Biscuit Monday', 'Breakfast counter', 66],
+    ['Goldfinch Coffee', 'Coffee roaster', 34],
+    ['Mesa Sombra', 'Neighborhood taqueria', 21],
+    ['Piazza Rosa', 'Pizza delivery', 38],
+    ['Saffron Alley', 'Indian takeout', 29],
+    ['Bento Orbit', 'Japanese lunch spot', 30],
+    ['Nightjar Noodles', 'Ramen bar', 15, { method: 'no-header' }],
+  ],
+  software: [
+    ['FormSprig', 'Online forms and surveys', 95],
+    ['Dovetail Desk', 'Project planning app', 44],
+    ['Invoice Lantern', 'Freelancer invoicing tool', 64],
+    ['TempoCrate', 'Audio samples and music tools', 59],
+    ['CloudFolio', 'Portfolio website builder', 66],
+    ['Little Loop', 'Team scheduling app', 80],
+    ['Focus Pantry', 'Habit and focus tracker', 23, { dormant: true }],
+    ['Draft Harbor', 'Collaborative writing tool', 26, { method: 'landing' }],
+  ],
+  technology: [
+    ['Stack Signal', 'Developer tools newsletter', 88, { liked: true }],
+    ['The Browser Ledger', 'Web standards and browsers', 55],
+    ['Packet Notes', 'Network engineering digest', 52],
+    ['Silicon Orchard', 'Consumer hardware reviews', 39],
+    ['Darkroom.dev', 'Creative coding tutorials', 30],
+    ['Patchwork Weekly', 'Open-source release news', 32],
+  ],
+  travel: [
+    ['Railrook', 'Train fares and timetables', 73],
+    ['Ternstay', 'Independent hotels', 48],
+    ['Marshlight Cabins', 'Cabin rentals', 37],
+    ['Redeye Atlas', 'Flight deals newsletter', 31],
+    ['Fjordline Ferries', 'Passenger ferry routes', 19],
+    ['Wayfarer Mile', 'Travel photography and guides', 41, { liked: true }],
+  ],
+  finance: [
+    ['Crownline Credit Union', 'Member banking', 21, { protected: true, method: 'none' }],
+    ['Clearallow', 'Budget statements', 36, { protected: true, method: 'none' }],
+    ['Mosaic Mutual', 'Insurance policy notices', 31, { protected: true, method: 'none' }],
+    ['Ledger Letter', 'Personal finance newsletter', 21],
+  ],
+  jobs: [
+    ['HireMap', 'Job search alerts', 76],
+    ['Bridgework Talent', 'Recruiting agency', 45],
+    ['LabPath', 'Science and engineering roles', 33],
+    ['Shift Finch', 'Hourly job listings', 21],
+  ],
+  social: [
+    ['Tabletop Town', 'Board-game community', 47],
+    ['Afterbell', 'Local events and invitations', 20],
+    ['Folkspeak', 'Neighborhood discussion board', 25, { method: 'landing' }],
+    ['Marigold Circle', 'Community garden notices', 33, { liked: true }],
+  ],
+  other: [
+    ['Soundwell Theatre', 'Community theatre announcements', 20],
+    ['Civic Ink', 'Local arts and culture newsletter', 51],
+    ['Raincheck Reads', 'Book club events', 38, { liked: true }],
+    ['Open Door Museum', 'Museum membership updates', 23, { method: 'no-header' }],
+  ],
+};
+const generated = Object.entries(directory).flatMap(([category, entries]) =>
+  entries.map(([name, description, history, options]) => ({
+    id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-$/, ''),
+    name, description, category, history, method: 'one-click', ...options,
+  })));
 
 export const DEMO_COMPANIES = Object.freeze([...featured, ...generated].map(entry => {
   const domain = `${entry.id}.example`;

@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 export const preferenceDefaults = Object.freeze({
   retail: 'remove', technology: 'keep', travel: 'keep', finance: 'keep',
-  restaurant: 'remove', jobs: 'review', software: 'remove', social: 'review', other: 'review'
+  restaurant: 'remove', jobs: 'keep', software: 'remove', social: 'review', other: 'review'
 });
 
 export function openStore(filename, { autonomous = true, now = Date.now } = {}) {
@@ -24,7 +24,7 @@ export function openStore(filename, { autonomous = true, now = Date.now } = {}) 
       id TEXT PRIMARY KEY, message TEXT NOT NULL, sender TEXT NOT NULL, domain TEXT NOT NULL,
       label TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN
         ('queued', 'in_flight', 'complete', 'review', 'kept')), reason TEXT NOT NULL,
-      eligible INTEGER NOT NULL CHECK (eligible IN (0, 1)), updated INTEGER NOT NULL
+      eligible INTEGER NOT NULL CHECK (eligible IN (0, 1)), updated INTEGER NOT NULL, review_kind TEXT
     ) STRICT;
     CREATE TABLE IF NOT EXISTS keep (
       kind TEXT NOT NULL CHECK (kind IN ('sender', 'domain')), value TEXT NOT NULL,
@@ -47,6 +47,16 @@ export function openStore(filename, { autonomous = true, now = Date.now } = {}) 
       list TEXT PRIMARY KEY, operation TEXT NOT NULL UNIQUE, created INTEGER NOT NULL, day INTEGER NOT NULL
     ) STRICT;
   `);
+  if (!db.prepare('PRAGMA table_info(actions)').all().some(column => column.name === 'review_kind')) {
+    db.exec(`ALTER TABLE actions ADD COLUMN review_kind TEXT;
+      UPDATE actions SET review_kind = CASE
+        WHEN eligible = 1 THEN 'preference'
+        WHEN reason LIKE '%signature%' OR reason LIKE '%HTTPS destination%' THEN 'safety'
+        WHEN reason LIKE 'Classification%' THEN 'uncertain'
+        WHEN reason LIKE '%manual unsubscribe%' THEN 'manual'
+        ELSE 'verification'
+      END WHERE status = 'review'`);
+  }
 
   const getSetting = db.prepare('SELECT value FROM settings WHERE key = ?');
   const saveSetting = db.prepare(`INSERT INTO settings VALUES (?, ?) ON CONFLICT(key)
@@ -75,7 +85,8 @@ export function openStore(filename, { autonomous = true, now = Date.now } = {}) 
         mail.classifier, mail.disposition, now()
       );
       if (!result.changes || !action) return;
-      const actionResult = db.prepare('INSERT OR IGNORE INTO actions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+      const actionResult = db.prepare(`INSERT OR IGNORE INTO actions
+        (id, message, sender, domain, label, status, reason, eligible, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         action.id, mail.id, mail.sender, mail.domain, mail.subject, action.status, action.reason,
         action.eligible ? 1 : 0, now()
       );
@@ -87,7 +98,7 @@ export function openStore(filename, { autonomous = true, now = Date.now } = {}) 
     transaction(() => {
       if (enabled) {
         db.prepare('INSERT OR IGNORE INTO keep VALUES (?, ?, ?)').run(kind, value, now());
-        db.prepare(`UPDATE actions SET status = 'kept', reason = 'Matches a keep preference', updated = ?
+        db.prepare(`UPDATE actions SET status = 'kept', reason = 'Matches a keep preference', review_kind = NULL, updated = ?
           WHERE status IN ('queued', 'review') AND
           ((? = 'sender' AND sender = ?) OR (? = 'domain' AND domain = ?))`).run(now(), kind, value, kind, value);
       } else {
@@ -130,9 +141,13 @@ export function openStore(filename, { autonomous = true, now = Date.now } = {}) 
     },
     addAction(action) {
       return transaction(() => {
-        const result = db.prepare('INSERT OR IGNORE INTO actions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+        const result = db.prepare(`INSERT INTO actions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET message = excluded.message, status = excluded.status,
+            reason = excluded.reason, eligible = excluded.eligible, updated = excluded.updated, review_kind = excluded.review_kind
+          WHERE actions.status = 'review' AND coalesce(actions.review_kind, '') != 'verification'
+            AND (actions.status != excluded.status OR actions.reason != excluded.reason OR actions.eligible != excluded.eligible)`).run(
           action.id, action.message, action.sender, action.domain, action.label, action.status, action.reason,
-          action.eligible ? 1 : 0, now()
+          action.eligible ? 1 : 0, now(), action.reviewKind ?? null
         );
         if (result.changes) record(action.status, `${action.label} · ${action.reason}`);
         return Boolean(result.changes);
@@ -144,7 +159,7 @@ export function openStore(filename, { autonomous = true, now = Date.now } = {}) 
         const acknowledgment = db.prepare('SELECT 1 FROM simulated_unsubscribes WHERE list = ? AND operation = ?')
           .get(list, id);
         if (!acknowledgment) return;
-        const result = db.prepare(`UPDATE actions SET status = 'complete', reason = 'Verified prior company acknowledgment', updated = ?
+        const result = db.prepare(`UPDATE actions SET status = 'complete', reason = 'Verified prior company acknowledgment', review_kind = NULL, updated = ?
           WHERE id = ? AND status = 'review' AND reason = 'Interrupted action may already have reached the sender'`).run(now(), id);
         if (result.changes) record('unsubscribe', 'Verified company acknowledgment following restart');
       });
@@ -156,7 +171,7 @@ export function openStore(filename, { autonomous = true, now = Date.now } = {}) 
         db.prepare(`INSERT INTO rules VALUES (?, ?, ?) ON CONFLICT(kind, key)
           DO UPDATE SET preference = excluded.preference`).run(kind, value, decision);
         if (kind === 'list' && decision === 'keep') {
-          db.prepare(`UPDATE actions SET status = 'kept', eligible = 0, reason = 'Kept by mailing-list preference',
+          db.prepare(`UPDATE actions SET status = 'kept', eligible = 0, reason = 'Kept by mailing-list preference', review_kind = NULL,
             updated = ? WHERE id = ? AND status IN ('queued', 'review')`).run(now(), value);
         }
         record('preference', 'Standing preference updated');
@@ -179,14 +194,14 @@ export function openStore(filename, { autonomous = true, now = Date.now } = {}) 
     setAutonomous(enabled) {
       transaction(() => {
         saveSetting.run('autonomous', enabled ? '1' : '0');
-        if (!enabled) db.prepare(`UPDATE actions SET status = 'review', reason = 'Review-first preference', updated = ?
+        if (!enabled) db.prepare(`UPDATE actions SET status = 'review', reason = 'Automatic unsubscribe is off', review_kind = 'preference', updated = ?
           WHERE status = 'queued' AND reason != 'Approved for one-click unsubscribe'`).run(now());
         record('preference', enabled ? 'Autonomous actions enabled' : 'Switched to review first');
       });
     },
     recoverActions() {
       transaction(() => {
-        const found = db.prepare(`UPDATE actions SET status = 'review',
+        const found = db.prepare(`UPDATE actions SET status = 'review', review_kind = 'verification',
           reason = 'Interrupted action may already have reached the sender', updated = ?, eligible = 0
           WHERE status = 'in_flight'`).run(now());
         if (found.changes) record('review', 'Interrupted action requires verification');
@@ -195,9 +210,9 @@ export function openStore(filename, { autonomous = true, now = Date.now } = {}) 
     decide(id, allow) {
       return transaction(() => {
         const result = allow
-          ? db.prepare(`UPDATE actions SET status = 'queued', reason = 'Approved for one-click unsubscribe', updated = ?
+          ? db.prepare(`UPDATE actions SET status = 'queued', reason = 'Approved for one-click unsubscribe', review_kind = NULL, updated = ?
             WHERE id = ? AND status = 'review' AND eligible = 1`).run(now(), id)
-          : db.prepare(`UPDATE actions SET status = 'kept', reason = 'Kept after review', updated = ?
+          : db.prepare(`UPDATE actions SET status = 'kept', reason = 'Kept after review', review_kind = NULL, updated = ?
             WHERE id = ? AND status = 'review'`).run(now(), id);
         return Boolean(result.changes);
       });
@@ -207,11 +222,12 @@ export function openStore(filename, { autonomous = true, now = Date.now } = {}) 
       return Boolean(db.prepare(`UPDATE actions SET status = 'in_flight', updated = ?
         WHERE id = ? AND status = 'queued'`).run(now(), id).changes);
     },
-    finishAction(id, complete, reason, { from = 'in_flight' } = {}) {
+    finishAction(id, complete, reason, { from = 'in_flight', reviewKind = 'verification' } = {}) {
       transaction(() => {
         const status = complete ? 'complete' : 'review';
-        const result = db.prepare(`UPDATE actions SET status = ?, reason = ?, eligible = 0, updated = ?
-          WHERE id = ? AND status = ?`).run(status, reason, now(), id, from);
+        const result = db.prepare(`UPDATE actions SET status = ?, reason = ?, eligible = ?, review_kind = ?, updated = ?
+          WHERE id = ? AND status = ?`).run(status, reason, reviewKind === 'preference' && !complete ? 1 : 0,
+          complete ? null : reviewKind, now(), id, from);
         if (result.changes) {
           const { label } = db.prepare('SELECT label FROM actions WHERE id = ?').get(id);
           record(complete ? 'unsubscribe' : 'review', `${label} · ${reason}`);
@@ -239,7 +255,7 @@ export function openStore(filename, { autonomous = true, now = Date.now } = {}) 
         spentUnits: spentUnits(),
         totals: Object.fromEntries(db.prepare('SELECT status, count(*) count FROM actions GROUP BY status').all()
           .map(row => [row.status, row.count])),
-        actions: db.prepare(`SELECT id, sender, domain, label, status, reason, eligible, updated FROM actions
+        actions: db.prepare(`SELECT id, sender, domain, label, status, reason, eligible, updated, review_kind reviewKind FROM actions
           WHERE status != 'in_flight' ORDER BY CASE status WHEN 'review' THEN 0 WHEN 'complete' THEN 1 ELSE 2 END, updated DESC, id LIMIT 180`).all(),
         keep: db.prepare('SELECT * FROM keep ORDER BY created DESC').all(),
         events: db.prepare('SELECT * FROM events ORDER BY id DESC LIMIT 50').all(),

@@ -151,10 +151,10 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
         response.setHeader('WWW-Authenticate', 'Basic realm="GhostMe", charset="UTF-8"');
         throw new RequestError(401, 'Private GhostMe dashboard');
       }
-      const gate = guard.snapshot();
+      const gate = { state: guard.snapshot().state };
       if (gate.state === 'expired') {
         if (request.method === 'GET' && path === '/api/status') return json(410, { gate });
-        throw new RequestError(410, 'GhostMe deployment has expired');
+        throw new RequestError(410, 'This demo is no longer available');
       }
       const cookie = /(?:^|;\s*)ghostme=([a-zA-Z0-9_-]{32})(?=;|$)/.exec(request.headers.cookie ?? '')?.[1];
       const visit = guard.visit(cookie);
@@ -176,14 +176,15 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
       if (request.method === 'GET' && path === '/api/status') {
         if (!visit) return json(200, { activated: false, gate });
         const data = agent.storeFor(visit).snapshot();
+        delete data.spentUnits;
+        delete data.stopped;
         const liveDecisions = data.profiles.filter(profile => profile.decision.source === 'typesafe-sprites-connector');
         return json(200, {
           ...data, gate, day: visit.day, nextDue: [visit.due, visit.followup].filter(value => value > 0).sort()[0] ?? null,
           activated: true, provider: 'synthetic', bodiesAccessed: 0,
           classifier: liveDecisions.length ? 'TypeSafeAI via Sprites' : 'Synthetic rules',
           liveDecisions: liveDecisions.length, liveConfigured: Boolean(classifier),
-          cases: agent.casesFor(visit).list(),
-          expiresAt: Number.isFinite(config.expiresAt) ? config.expiresAt : null
+          cases: agent.casesFor(visit).list()
         });
       }
       if (request.method !== 'POST' || !path.startsWith('/api/')) throw new RequestError(404, 'Page unavailable');
@@ -191,7 +192,7 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
           (origin && !originAllowed)) {
         throw new RequestError(403, 'Cross-site changes are blocked');
       }
-      if (gate.reason) throw new RequestError(409, gate.reason);
+      if (gate.state !== 'active') throw new RequestError(409, 'GhostMe is temporarily paused');
       const body = await jsonBody(request);
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new RequestError(400, 'Invalid request');
       if (path === '/api/activate') {
@@ -244,6 +245,8 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
           if (!value || typeof body.enabled !== 'boolean') throw new RequestError(400, 'Enter a valid sender or domain');
           store.setPreference(body.kind, value, body.enabled);
         }
+        guard.makeDue(id);
+        void agent.tick();
         return json(200, { saved: true });
       }
       if (path === '/api/review') {

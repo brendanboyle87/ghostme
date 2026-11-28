@@ -41,6 +41,7 @@ function aggregate(messages, previousDay) {
       id: identity, listKey: candidate.listKey, messages: 0, unread: 0, starred: 0, signals: new Set(),
       first: received, last: received, protected: false, candidate: null, newActivity: false,
       sender: candidate.sender, domain: candidate.domain, name: message.company ?? candidate.domain,
+      description: message.companyDescription ?? null,
       senderCategory: preferenceCategories.has(message.senderCategory) ? message.senderCategory : 'other'
     };
     prior.messages += 1;
@@ -83,15 +84,19 @@ function policy(profile, group, decision, store) {
   if (profile.protectedSender || protectedDecision || pref === 'keep') {
     return ['kept', 'Preserved by standing rules or protected-mail evidence', false];
   }
-  if (!profile.unsubscribeMechanismPresent) return null;
-  if (!group.candidate.eligible) return ['review', group.candidate.reason, false];
   if (group.starred > 0) return ['kept', 'List contains starred messages', false];
+  if (group.candidate.unavailable === 'safety') return ['review', group.candidate.reason, false, 'safety'];
+  if (group.candidate.unavailable === 'excluded') return null;
+  if (!group.candidate.eligible) {
+    return decision.category === 'marketing' || profile.unsubscribeMechanismPresent
+      ? ['manual', 'This list has no verified one-click opt-out', false] : null;
+  }
   const eligible = decision.category === 'marketing' && decision.confidence >= 0.85 &&
     decision.transactionalRisk <= 0.2 && (decision.preferenceMatch === 'remove' || pref === 'review');
-  if (!eligible) return ['review', 'Classification or user intent needs a second look', false];
-  if (pref !== 'remove' || store.setting('autonomous') !== '1' || decision.needsReview > 0.3) {
-    return ['review', 'Standing authorization requires review', true];
-  }
+  if (!eligible) return ['review', 'GhostMe could not confidently identify this as unwanted marketing', false, 'uncertain'];
+  if (pref !== 'remove') return ['review', 'Your category preference asks for a decision', true, 'preference'];
+  if (store.setting('autonomous') !== '1') return ['review', 'Automatic unsubscribe is off', true, 'preference'];
+  if (decision.needsReview > 0.3) return ['review', 'The message signals need a second look', false, 'uncertain'];
   return ['queued', 'Verified marketing matched a standing remove rule', true];
 }
 
@@ -151,36 +156,37 @@ export async function processMailbox({
       const result = await (synthetic ? localClassifier : privateClassifier).classify(profile, { signal });
       decision = fallbackAttempts ? { ...result, fallbackAttempts } : result;
     }
-    const [status, reason, eligible] = policy(profile, group, decision, store) ?? [];
+    const [status, reason, eligible, reviewKind] = policy(profile, group, decision, store) ?? [];
     const data = {
       name: group.name, domain: group.domain, sender: group.sender, senderCategory: group.senderCategory,
+      description: group.description,
       messages: group.messages, unreadRatio: profile.currentUnreadRatio, starredMessages: group.starred,
       first: group.first, last: group.last, preference: profile.explicitMailingListOverride ?? profile.explicitCategoryPreference,
-      registration: profile.registrationEvidence, protected: profile.protectedSender, status: status ?? 'observed'
+      registration: profile.registrationEvidence, protected: profile.protectedSender, status: status ?? 'observed', reason
     };
     store.putProfile(group.id, fingerprint, data, decision);
-    if (status) store.addAction({
+    if (status && (status !== 'manual' || store.actionStatus(group.id) === 'review')) store.addAction({
       id: group.id, message: group.messageId, sender: group.sender, domain: group.domain,
-      label: group.name, status, reason, eligible
+      label: group.name, status: status === 'manual' ? 'kept' : status, reason, eligible, reviewKind
     });
     store.recoverAcknowledgement(group.id, group.listKey);
     if (group.newActivity && store.actionStatus(group.id) === 'complete') {
-      store.record('review', `${group.name} · Marketing returned after unsubscribe acknowledgment`);
+      store.record('followup', `${group.name} · Marketing returned after unsubscribe acknowledgment`);
     }
   }
 
   for (const action of store.queued()) {
     check();
     const group = currentGroups.get(action.id);
-    if (!group?.candidate.eligible || group.protected || store.kept(group.sender, group.domain) ||
+    if (!group?.candidate.eligible || group.protected || group.starred > 0 || store.kept(group.sender, group.domain) ||
         store.preference('list', group.id) === 'keep') {
-      store.finishAction(action.id, false, 'Unsubscribe safety prerequisites changed', { from: 'queued' });
+      store.finishAction(action.id, false, 'The unsubscribe safety checks no longer pass', { from: 'queued', reviewKind: 'safety' });
       continue;
     }
     if (action.reason !== 'Approved for one-click unsubscribe' &&
         (store.setting('autonomous') !== '1' ||
           (store.preference('list', group.id) ?? store.preference('category', group.senderCategory)) !== 'remove')) {
-      store.finishAction(action.id, false, 'Standing authorization changed', { from: 'queued' });
+      store.finishAction(action.id, false, 'Your unsubscribe preference has changed', { from: 'queued', reviewKind: 'preference' });
       continue;
     }
     if (!store.claim(action.id)) continue;
