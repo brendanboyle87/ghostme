@@ -39,7 +39,8 @@ I built GhostMe for Hacksgiving, @flydotio. Give it a standing privacy mission a
 
 ## Release checklist
 
-- [ ] Verify the actual private Fly.io Sprite, live TypeSafeAI connector, and measured evidence.
+- [x] Verify the private Fly.io Sprite, live TypeSafeAI connector, AgentMail round trip, and measured evidence.
+- [ ] Approve the exact fictional FitTrack draft and verify its private live delivery and follow-up if included in the recording.
 - [ ] Verify the submitted code and demo links are accessible to judges without exposing credentials or private integrations.
 - [ ] Edit the recording and text to reflect verified behavior and obtain the owner's approval.
 - [ ] Obtain authorization to publish a supported social post tagging `@flydotio`. Add the resulting link.
