@@ -40,6 +40,12 @@ The historical provider contains 3,849 synthetic messages from 73 fictional comp
 
 Gmail remains **Coming soon**. The existing metadata-only adapter and provider interface are available for future consent and verification. This sprint uses AgentMail for live transport.
 
+### Background email checks
+
+The Hacksgiving deployment uses scheduled wakeups so the Sprite can sleep between checks. The local Codex watchdog checks the budget every two hours and can wake the Sprite once per six-hour window. GhostMe runs the mailbox check on the Sprite and saves its progress in SQLite. AgentMail continues to receive mail between runs. **Check for mail** runs an on-demand check from the private workspace. The synthetic demo advances on its own clock after activation. [Automation runbook](docs/AUTOMATIONS.md)
+
+Continuous mailbox monitoring is a production goal. A production deployment would use an inbox event or a durable hosted schedule to trigger the same worker. On the demo deployment, fewer wakeups reduce active CPU and memory usage. Retained storage remains metered while the Sprite sleeps. [Fly Sprite pricing](https://fly.io/sprites/#pricing)
+
 ## Verify
 
 ```sh
