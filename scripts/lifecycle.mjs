@@ -255,10 +255,12 @@ export async function runLifecycle(action, { config, sample, state, api, save, n
         save(state);
       }
       // One delivery attempt. A timeout is ambiguous and must not dispatch an extra cycle.
-      await readTargeted(() => api.runtime('observation', JSON.stringify({ observedAt: sample.observedAt,
+      await retry(checkTarget, sleep);
+      await api.runtime('observation', JSON.stringify({ observedAt: sample.observedAt,
         grossUsageUsd: billing.estimatedGrossUsd, remainingAllowanceUsd: sample.remainingAllowanceUsd,
-        plan: sample.plan, cycleEnd: sample.cycleEnd })));
-      await readTargeted(() => api.runtime('tick'));
+        plan: sample.plan, cycleEnd: sample.cycleEnd }));
+      await retry(checkTarget, sleep);
+      await api.runtime('tick');
     }
     return { ...result, status: action === 'tick' || scheduled ? 'trigger-delivered' : 'within-budget' };
   }

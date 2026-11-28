@@ -189,6 +189,19 @@ test('the watchdog wakes a pinned worker only at authorized recurring slots and 
   equal(active.mutations.filter(value => value[0] === 'tick').length, 2);
 });
 
+test('worker wake retries transient identity reads without repeating a delivered runtime operation', async () => {
+  const setup = fixture();
+  const original = setup.api.target;
+  let reads = 0;
+  setup.api.target = async () => {
+    if ([2, 4].includes(++reads)) throw Object.assign(new Error('Transient metadata timeout'), { retryable: true });
+    return original();
+  };
+  equal((await setup.run('tick')).status, 'trigger-delivered');
+  deepEqual(setup.backoff, [250, 250]);
+  deepEqual(setup.mutations.map(([operation]) => operation), ['observation', 'tick']);
+});
+
 test('supported CLI request adapters keep explicit target scope and strip response bodies from errors', async () => {
   const commands = [];
   const api = management(config, async (_bin, args) => {
