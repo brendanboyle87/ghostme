@@ -13,7 +13,7 @@
 | Entrant name and email | Owner completes the form with the intended contact. |
 | Agent | GhostMe |
 | Description | GhostMe works toward a standing privacy mission using mailbox metadata. It unsubscribes from verified unwanted mailing lists, escalates uncertain cases, and tracks approved personal data deletion requests. |
-| Official Sprites Connector | Official TypeSafeAI Jev and AgentMail connectors. The Sprite verified live AgentMail inbox access, send, receive, headers, threads, and native reply. See the dated evidence for inference and application execution. |
+| Official Sprites Connector | Official TypeSafeAI Jev and AgentMail connectors. The Sprite verified Jev classification, AgentMail headers and threads, and a complete approved FitTrack lifecycle with four actual emails between the controlled inboxes. |
 | Code | [GhostMe repository](https://github.com/brendanboyle87/ghostme). Currently private. Verify reviewer access before submission. |
 | Demo | Local demonstration verified. Add the approved synthetic recording URL or a separately authorized public demo URL. |
 | Social post | Add the approved post URL after publication. |
@@ -21,7 +21,7 @@
 
 **Local evaluation.** 3,849 synthetic messages and 144 labeled profiles. Local rules matched 116 dominant categories (80.6%). All 32 acknowledged unsubscribes matched the labeled safe standing policy and zero hit protected profiles. Six items went to review and eight manual opt-outs stayed in Subscriptions. The baseline used zero live inference calls. See [STATUS.md](STATUS.md) for context.
 
-**Private recording draft.** The agent-first walkthrough is at `output/playwright/ghostme-agent-demo.webm` in the local checkout. Run `node scripts/record-demo.mjs` after installing Playwright Chromium to regenerate it. Supplement the local footage with verified Sprite and Jev evidence when available.
+**Private recording draft.** The agent-first walkthrough is at `output/playwright/ghostme-agent-demo.webm` in the local checkout. Run `node scripts/record-demo.mjs` after installing Playwright Chromium to regenerate it. Pair the synthetic walkthrough with the private case’s four message entries and its Jev decisions. Keep addresses and case references out of the shared footage.
 
 ## Two-to-three-minute recording script
 
@@ -40,7 +40,7 @@ I built GhostMe for Hacksgiving, @flydotio. Give it a standing privacy mission a
 ## Release checklist
 
 - [x] Verify the private Fly.io Sprite, live TypeSafeAI connector, AgentMail round trip, and measured evidence.
-- [ ] Approve the exact fictional FitTrack draft and verify its private live delivery and follow-up if included in the recording.
+- [x] Verify the owner-approved FitTrack case, actual AgentMail delivery, threaded follow-up, and Jev interpretation of both responses.
 - [ ] Verify the submitted code and demo links are accessible to judges without exposing credentials or private integrations.
 - [ ] Edit the recording and text to reflect verified behavior and obtain the owner's approval.
 - [ ] Obtain authorization to publish a supported social post tagging `@flydotio`. Add the resulting link.

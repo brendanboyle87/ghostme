@@ -7,7 +7,7 @@ One private `ghostme` Sprite is deployed in the existing Fly Free-plan organizat
 | When | Owner action |
 | --- | --- |
 | Private review | Open an authenticated loopback proxy and use the review password stored locally. Try the synthetic demo and the private AgentMail case. |
-| FitTrack approval | Review the exact message, recipient, disclosure and one delayed follow-up before approving the fictional deletion request. |
+| Completed | The owner approved FitTrack’s exact draft and one timed follow-up on November 28. Review the resulting correspondence in Privacy Cases. |
 | Before further hosted testing or the budget cutoff | Check the Fly billing dashboard for gross organization usage, cycle, remaining allowance, and credit details. Confirm TypeSafe prepaid balance and AgentMail daily allowance in their consoles. |
 | Through December 2 verification | Keep the Mac awake, online and running Codex. Review the cost watchdog results and the status of the pinned Sprite. |
 | Before sharing | Approve any public app access, social announcement, and entry separately. Verify the code and demo links from a reviewer account. |

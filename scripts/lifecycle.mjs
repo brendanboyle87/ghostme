@@ -98,8 +98,8 @@ function runCommand(bin, args, label, deadline = Infinity) {
     return execFileSync(bin, args, { encoding: 'utf8', timeout: Math.min(available, 22_000), killSignal: 'SIGKILL',
       maxBuffer: 1_048_576, stdio: ['ignore', 'pipe', 'pipe'] });
   } catch (error) {
-    const timedOut = error.code === 'ETIMEDOUT';
-    const transient = timedOut || /\b(?:connection reset|temporarily unavailable|HTTP 429|HTTP 5\d\d)\b/i.test(error.stderr ?? '');
+    const timedOut = error.code === 'ETIMEDOUT' || error.status === 28;
+    const transient = timedOut || [6, 7, 35, 52, 55, 56].includes(error.status) || /\b(?:connection reset|temporarily unavailable|HTTP 429|HTTP 5\d\d)\b/i.test(error.stderr ?? '');
     throw problem(`${label} ${timedOut ? 'timed out' : 'failed'}. Check local authorization and connectivity.`, transient);
   }
 }
