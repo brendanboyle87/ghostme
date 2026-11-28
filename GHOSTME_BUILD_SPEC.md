@@ -1692,3 +1692,15 @@ Unsubscribing is the acquisition feature. Persistent privacy management is the p
 ---
 
 **North star: Set it up once. GhostMe handles the rest.**
+
+## Agent-first application and interactive demonstration addendum
+
+This addendum governs the product experience and synthetic demonstration sequence. The original v2.3 text above remains part of the specification. Sections 3.1–3.3 remain authoritative for deployment, spending, expiration, and private access.
+
+- Open on a minimal landing page with **Experience GhostMe** as the primary action. A single click authorizes the predefined fictional mission and starts an isolated, expiring workspace without email access or registration.
+- Use dedicated Home, Activity, Needs You, Subscriptions, Privacy Cases, and Settings routes in a responsive application shell. Home leads with the mission, actual agent status, completed work, and exception previews. Account discovery, research, requests, and follow-through live together under Privacy Cases.
+- Default to server-driven accelerated playback. The worker advances deterministic synthetic inputs through days 1, 4, 7, 12, 21, and 30, with a nominal 25 seconds between checkpoints. The interface reads persisted state and actual event outcomes. The demo can continue while the browser is closed and stops creating automatic work when the timeline ends.
+- Use compact persistent clock controls for pause, resume, fast-forward, and confirmed reset. Pausing the clock leaves the agent available to act on approved current-day work. Pausing the agent in Settings holds its work independently. Completion preserves the workspace, case history, decisions, and replay.
+- Show evidence and authorization for actions. Wait for explicit approval of the exact draft before sending an initial deletion request. Continue unrelated work while approvals are pending. Distinguish acknowledgment, provider-reported completion, and independently verified deletion.
+- Keep Gmail labeled Coming soon until real OAuth and metadata retrieval have been verified against a dedicated synthetic test mailbox. Gmail does not block release of the complete synthetic experience. Future Gmail onboarding separates connection, preference setup, and standing authorization. It uses real time and separate credentials, decisions, and action state. An approved private recording may demonstrate a verified Gmail integration without asking judges to connect their accounts.
+- Keep owner diagnostics behind owner access. Preserve one private Sprite maximum, the $3 or lower gross usage cutoff, the TypeSafe budget and job bounds, real UTC deployment expiry, and the existing native Codex watchdog and shutdown design. Evidence from the accelerated timeline and a locally running worker is distinct from verification of a hosted wake or the live TypeSafeAI connector.

@@ -4,135 +4,71 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>GhostMe</title>
+  <title>GhostMe — Unsubscribe. Delete. Disappear.</title>
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <header class="masthead">
-    <a class="wordmark" href="/" aria-label="GhostMe home"><span class="ghost" aria-hidden="true"><i></i><i></i></span>GhostMe</a>
-    <span class="mode">Synthetic inbox</span>
-  </header>
-  <main>
-    <section class="landing" id="landing" hidden aria-labelledby="landing-title">
-      <span class="mode">Alex Morgan’s synthetic inbox</span>
-      <h1 id="landing-title">Your digital life accumulates.<br>GhostMe quietly cleans it up.</h1>
-      <p>Unsubscribe. Delete. Disappear.</p>
-      <p>Give GhostMe a standing mission. It reads mailbox metadata, preserves the mail you value, and asks you about decisions it can’t safely make.</p>
-      <div class="mission-card">
-        <h2>Alex’s standing mission</h2>
-        <p>Remove verified retail and software promotions. Keep technology and travel newsletters. Protect financial, transactional, and security messages. Bring uncertain cases to me.</p>
-      </div>
-      <div class="landing-actions"><button class="primary-button" id="activate" type="button">Activate demo agent</button><button id="gmail" type="button">Connect Gmail</button></div>
-      <p id="landing-feedback" role="status" hidden></p>
-    </section>
-    <section id="dashboard" hidden aria-label="GhostMe dashboard">
-    <header class="overview">
-      <div>
-        <h1>A smaller digital footprint.</h1>
-        <p>Alex’s mission is to remove unwanted subscriptions and protect important mail.</p>
-      </div>
-      <div class="agent"><span class="dot" aria-hidden="true"></span><span id="agent-status">Starting</span></div>
+  <a class="skip" href="#landing-content">Skip to content</a>
+  <div class="landing" id="landing">
+    <header class="site-header wrap">
+      <a class="wordmark" href="/" aria-label="GhostMe landing"><span class="mark" aria-hidden="true"></span>GhostMe</a>
+      <a class="quiet-link" href="https://github.com/brendanboyle87/ghostme">GitHub <span aria-hidden="true">↗</span></a>
     </header>
-    <nav class="sections" aria-label="Dashboard sections">
-      <a href="#activity-heading">Activity</a><a href="#review-heading">Exceptions</a>
-      <a href="#subscriptions-heading">Subscriptions</a><a href="#cases-heading">Footprint &amp; cases</a>
-      <a href="#preferences-heading">Preferences</a>
-    </nav>
-    <section class="metrics" aria-label="Inbox summary">
-      <article><h2>Messages scanned</h2><p id="metric-scanned">0</p></article>
-      <article><h2>Unsubscribed</h2><p id="metric-complete">0</p></article>
-      <article><h2>Needs review</h2><p id="metric-review">0</p></article>
-    </section>
-    <p id="feedback" role="status" hidden></p>
-    <section class="timeline" aria-labelledby="timeline-heading">
-      <div><h2 id="timeline-heading">Demo timeline</h2><p><span id="timeline-day">Day 0</span> · Only affects this synthetic inbox</p></div>
-      <div class="timeline-actions">
-        <button data-days="1" type="button">Advance 24 hours</button>
-        <button data-days="7" type="button">Advance 7 days</button>
-        <button data-days="30" type="button">Advance 30 days</button>
-        <button id="reset" type="button">Reset demo</button>
-      </div>
-    </section>
-    <div class="columns">
-      <div class="primary">
-        <section class="panel" aria-labelledby="activity-heading">
-          <div class="panel-heading"><h2 id="activity-heading" tabindex="-1">Agent activity</h2></div>
-          <div id="history-list" class="rows"><p class="empty">Completed actions will appear here.</p></div>
-        </section>
-        <section class="panel" aria-labelledby="review-heading">
-          <div class="panel-heading"><h2 id="review-heading" tabindex="-1">Needs review</h2><span id="review-count" class="count">0</span></div>
-          <details id="review-guide" class="review-guide" hidden>
-            <summary>Why these need you</summary>
-            <dl>
-              <div><dt>Your preference</dt><dd>GhostMe verified a one-click opt-out. Your settings ask you to decide whether to use it.</dd></div>
-              <div><dt>Unclear purpose</dt><dd>The email could be useful or important. GhostMe leaves it alone.</dd></div>
-              <div><dt>Safety check</dt><dd>The sender or link could not be verified. GhostMe blocks automatic action.</dd></div>
-              <div><dt>Unconfirmed outcome</dt><dd>GhostMe could not confirm the previous request. It avoids sending a duplicate.</dd></div>
-            </dl>
-          </details>
-          <div id="review-list" class="rows"><p class="empty">Waiting for the first scan.</p></div>
-        </section>
-        <section class="panel" aria-labelledby="subscriptions-heading">
-          <div class="panel-heading"><h2 id="subscriptions-heading" tabindex="-1">Subscriptions</h2></div>
-          <div id="subscription-list" class="rows"><p class="empty">Discovered lists will appear here.</p></div>
-          <details id="manual-opt-outs" class="manual-opt-outs" hidden>
-            <summary id="manual-summary">Manual opt-outs</summary>
-            <p>These lists have no verified one-click opt-out. GhostMe leaves them alone, and you can handle them whenever you like.</p>
-            <div id="manual-list" class="rows"></div>
-          </details>
-        </section>
-        <section class="panel" aria-labelledby="cases-heading">
-          <div class="panel-heading"><h2 id="cases-heading" tabindex="-1">Digital footprint and privacy cases</h2></div>
-          <div id="case-list" class="case-list"><p class="empty">GhostMe will look for registration evidence.</p></div>
-        </section>
-      </div>
-      <aside class="secondary">
-        <section class="panel" aria-labelledby="preferences-heading">
-          <div class="panel-heading"><h2 id="preferences-heading" tabindex="-1">Preferences</h2></div>
-          <div class="panel-body">
-            <label class="toggle-line">
-              <span><strong>Automatic unsubscribe</strong><small>Applies to verified marketing lists.</small></span>
-              <input type="checkbox" id="autonomous" role="switch" disabled>
-            </label>
-            <form id="preference-form">
-              <label for="keep-value">Always keep</label>
-              <div class="form-line"><input id="keep-value" placeholder="Sender or domain" required maxlength="254" autocomplete="off"><button type="submit">Add</button></div>
-            </form>
-            <ul id="keep-list" class="keep-list" aria-label="Keep preferences"></ul>
-            <details><summary>Category preferences</summary>
-              <p class="preference-help">Keep preserves the list. Review asks you about a verified opt-out. Remove lets GhostMe unsubscribe from verified marketing automatically. Protected mail is always kept.</p>
-              <div id="category-list" class="category-list"></div>
-            </details>
-          </div>
-        </section>
-        <section class="panel" aria-labelledby="worker-heading">
-          <div class="panel-heading"><h2 id="worker-heading">Agent status</h2></div>
-          <dl class="details panel-body">
-            <div><dt>Mailbox</dt><dd>Synthetic inbox</dd></div>
-            <div><dt>Classifier</dt><dd id="classifier">Loading</dd></div>
-            <div><dt>Last scan</dt><dd id="heartbeat">Waiting</dd></div>
-            <div><dt>Next inbox scan</dt><dd id="next-due">Waiting</dd></div>
-            <div><dt>Protected messages</dt><dd id="protected">0</dd></div>
-            <div><dt>Potential accounts</dt><dd id="account-count">0</dd></div>
-            <div><dt>Open privacy cases</dt><dd id="open-cases">0</dd></div>
-            <div><dt>Email bodies accessed</dt><dd id="bodies">0</dd></div>
-          </dl>
-        </section>
-      </aside>
-    </div>
-    </section>
-    <section id="gmail-controls" class="panel gmail-controls" hidden aria-labelledby="gmail-heading">
-      <div class="panel-heading"><h2 id="gmail-heading">Dedicated Gmail test inbox</h2></div>
-      <div class="panel-body">
-        <p id="gmail-status" role="status"></p>
-        <div class="landing-actions">
-          <button id="gmail-authorize" type="button">Authorize metadata access</button>
-          <button id="gmail-scan" type="button" hidden>Scan Gmail metadata</button>
-          <button id="gmail-disconnect" type="button" hidden>Disconnect Gmail</button>
+    <main class="wrap" id="landing-content" tabindex="-1">
+      <div class="landing-hero">
+        <div>
+          <p class="brand-line">Unsubscribe. Delete. Disappear.</p>
+          <h1>Your digital life.<br><em>A little lighter.</em></h1>
+          <p class="lead">Meet the autonomous personal agent that removes unwanted subscriptions, investigates forgotten accounts, and manages your privacy cleanup.</p>
+          <button id="experience" class="button primary" type="button">Experience GhostMe <span aria-hidden="true">→</span></button>
+          <p class="muted landing-note">No account or email access required.</p>
+          <p id="landing-status" class="notice" role="status" hidden></p>
+        </div>
+        <div class="landing-figure" aria-hidden="true">
+          <div class="orbit outer"></div><div class="orbit inner"></div>
+          <div class="spark one"></div><div class="spark two"></div><div class="spark three"></div>
+          <div class="agent-mark"><i></i><i></i></div>
         </div>
       </div>
-    </section>
-  </main>
+      <section class="capabilities" aria-label="What GhostMe does">
+        <article><span class="symbol" aria-hidden="true">−</span><h2>Unsubscribe</h2><p>Quietly remove verified unwanted marketing while keeping what matters.</p></article>
+        <article><span class="symbol" aria-hidden="true">⌕</span><h2>Investigate</h2><p>Find traces of forgotten accounts and prepare deletion requests for your approval.</p></article>
+        <article><span class="symbol" aria-hidden="true">↻</span><h2>Keep watch</h2><p>Remember your preferences and monitor new mail and open privacy cases.</p></article>
+      </section>
+    </main>
+    <footer class="site-footer wrap">
+      <p>Gmail integration <span class="muted">· Coming soon</span></p>
+      <nav aria-label="Project references"><a href="https://fly.io/sprites/">Fly.io Sprites</a><a href="https://fly.io/sprites/jev/">TypeSafe AI</a><a href="https://github.com/brendanboyle87/ghostme">GitHub</a></nav>
+    </footer>
+  </div>
+
+  <div id="shell" class="shell" hidden>
+    <aside class="sidebar">
+      <a class="wordmark" href="/" aria-label="GhostMe landing"><span class="mark" aria-hidden="true"></span>GhostMe</a>
+      <div class="workspace"><span class="avatar" aria-hidden="true">AM</span><span><strong id="workspace-name">Alex Morgan</strong><small id="workspace-label">Synthetic workspace</small></span></div>
+      <nav id="app-nav" class="app-nav" aria-label="Workspace">
+        <a href="/app" data-route aria-label="Home"><span class="nav-icon" aria-hidden="true">⌂</span><span>Home</span></a>
+        <a href="/app/activity" data-route aria-label="Activity"><span class="nav-icon" aria-hidden="true">≋</span><span>Activity</span></a>
+        <a href="/app/needs-you" data-route aria-label="Needs You"><span class="nav-icon" aria-hidden="true">◇</span><span>Needs You</span><span class="nav-count" id="nav-count" hidden></span></a>
+        <a href="/app/subscriptions" data-route aria-label="Subscriptions"><span class="nav-icon" aria-hidden="true">▤</span><span class="desktop-label">Subscriptions</span><span class="mobile-label">Lists</span></a>
+        <a href="/app/privacy-cases" data-route aria-label="Privacy Cases"><span class="nav-icon" aria-hidden="true">□</span><span class="desktop-label">Privacy Cases</span><span class="mobile-label">Cases</span></a>
+        <a href="/app/settings" data-route aria-label="Settings"><span class="nav-icon" aria-hidden="true">⚙</span><span>Settings</span></a>
+      </nav>
+      <div class="sidebar-status" id="sidebar-status"></div>
+    </aside>
+    <div class="workspace-main">
+      <header class="mobile-header"><a class="wordmark" href="/"><span class="mark" aria-hidden="true"></span>GhostMe</a><span id="mobile-workspace">Synthetic workspace</span></header>
+      <div class="demo-toolbar" id="demo-toolbar" aria-label="Demo playback"></div>
+      <main id="main-content" class="page" tabindex="-1">
+        <p id="notice" class="notice" role="status" hidden></p>
+        <div id="view"></div>
+      </main>
+    </div>
+  </div>
+  <dialog id="record-drawer" class="drawer" aria-label="Record details">
+    <div class="drawer-top"><span class="brand-line">GhostMe</span><form method="dialog"><button class="button ghost-button" aria-label="Close details">Close <span aria-hidden="true">×</span></button></form></div>
+    <div id="drawer-body"></div>
+  </dialog>
 </body>
 </html>

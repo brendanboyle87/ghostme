@@ -16,8 +16,10 @@ const staticRoot = new URL('../public/', import.meta.url);
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
-  ['/app.js', ['app.js', 'text/javascript; charset=utf-8']]
+  ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
+  ['/views.js', ['views.js', 'text/javascript; charset=utf-8']]
 ]);
+const applicationRoutes = new Set(['/app', '/app/activity', '/app/needs-you', '/app/subscriptions', '/app/privacy-cases', '/app/settings']);
 const digest = value => createHash('sha256').update(value).digest();
 
 function integer(value, fallback, lower, upper) {
@@ -93,11 +95,11 @@ function preferenceValue(kind, value) {
   return null;
 }
 
-export async function startApp({ config = readConfig(), hold, now = Date.now, followupMs, ownerEnv = process.env } = {}) {
+export async function startApp({ config = readConfig(), hold, now = Date.now, followupMs, playbackIntervalMs, ownerEnv = process.env } = {}) {
   const classifier = config.endpoint ? new TypeSafeClassifier({ endpoint: config.endpoint }) : null;
   const guard = openGuard(join(config.dataDir, 'guard.sqlite'), config.runtimeDir ?
-    { now, expiresAt: config.expiresAt, flyLimit: config.flyLimit, runtimeDir: config.runtimeDir, followupMs } :
-    { now, expiresAt: config.expiresAt, flyLimit: config.flyLimit, followupMs });
+    { now, expiresAt: config.expiresAt, flyLimit: config.flyLimit, runtimeDir: config.runtimeDir, followupMs, playbackIntervalMs } :
+    { now, expiresAt: config.expiresAt, flyLimit: config.flyLimit, followupMs, playbackIntervalMs });
   guard.stopped();
 
   const auth = config.password ? digest(`Basic ${Buffer.from(`ghostme:${config.password}`).toString('base64')}`) : null;
@@ -147,6 +149,7 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
       }
 
       const authorized = auth !== null && timingSafeEqual(digest(request.headers.authorization ?? ''), auth);
+      const ownerDiagnostics = authorized && (!config.publicDemo || isLocal);
       if (auth && !config.publicDemo && !authorized) {
         response.setHeader('WWW-Authenticate', 'Basic realm="GhostMe", charset="UTF-8"');
         throw new RequestError(401, 'Private GhostMe dashboard');
@@ -155,6 +158,11 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
       if (gate.state === 'expired') {
         if (request.method === 'GET' && path === '/api/status') return json(410, { gate });
         throw new RequestError(410, 'This demo is no longer available');
+      }
+      if (request.method === 'GET' && path === '/api/owner/diagnostics' && ownerDiagnostics) {
+        return json(200, { guard: guard.snapshot(), deployed: config.deployed,
+          connector: !classifier ? 'Not configured' : guard.connectorAvailable() ? 'Configured' : 'Temporarily cooling down',
+          expiresAt: Number.isFinite(config.expiresAt) ? config.expiresAt : null });
       }
       const cookie = /(?:^|;\s*)ghostme=([a-zA-Z0-9_-]{32})(?=;|$)/.exec(request.headers.cookie ?? '')?.[1];
       const visit = guard.visit(cookie);
@@ -166,8 +174,8 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
       if (gmailOwner && (!config.publicDemo || isLocal) && await gmailOwner.handle(request, response, {
         path, readJson: jsonBody, json, authorized, originAllowed
       })) return;
-      if (request.method === 'GET' && assets.has(path)) {
-        const [filename, mime] = assets.get(path);
+      if (request.method === 'GET' && (assets.has(path) || applicationRoutes.has(path))) {
+        const [filename, mime] = assets.get(applicationRoutes.has(path) ? '/' : path);
         const content = readFileSync(new URL(filename, staticRoot));
         response.writeHead(200, { 'Content-Type': mime });
         return response.end(content);
@@ -184,6 +192,8 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
           activated: true, provider: 'synthetic', bodiesAccessed: 0,
           classifier: liveDecisions.length ? 'TypeSafeAI via Sprites' : 'Synthetic rules',
           liveDecisions: liveDecisions.length, liveConfigured: Boolean(classifier),
+          workspace: { name: 'Alex Morgan', label: 'Synthetic workspace', simulation: true, ownerDiagnostics },
+          playback: guard.playback(visit.id), agentPhase: agent.phaseFor(visit),
           cases: agent.casesFor(visit).list()
         });
       }
@@ -197,7 +207,7 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new RequestError(400, 'Invalid request');
       if (path === '/api/activate') {
         if (body.authorize !== true) throw new RequestError(400, 'Approve the standing mission to activate');
-        const id = visit?.id ?? guard.openVisit();
+        const id = visit?.id ?? guard.openVisit({ playback: body.playback === true });
         if (!id) throw new RequestError(429, 'The demo session limit has been reached');
         response.setHeader('Set-Cookie', `ghostme=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400${isLocal ? '' : '; Secure'}`);
         void agent.tick();
@@ -205,6 +215,12 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
       }
       if (!visit) throw new RequestError(403, 'Activate the demo agent first');
       const { id } = visit;
+      if (path === '/api/playback') {
+        if (!['pause', 'resume'].includes(body.action)) throw new RequestError(400, 'Unknown playback control');
+        if (!guard.changePlayback(id, body.action)) throw new RequestError(409, 'Playback is already in a different state');
+        void agent.tick();
+        return json(200, { saved: true });
+      }
       if (path === '/api/timeline') {
         if (![1, 7, 30].includes(body.days)) throw new RequestError(400, 'Choose a supported time advance');
         if (!guard.advance(id, body.days)) throw new RequestError(429, 'Time advance limit reached');
@@ -213,22 +229,54 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
       }
       if (path === '/api/reset') {
         if (body.confirm !== true) throw new RequestError(400, 'Confirm the synthetic reset');
-        if (!guard.reset(id)) throw new RequestError(429, 'The reset limit has been reached');
+        if (!guard.reset(id, { playback: body.playback === true })) throw new RequestError(429, 'The reset limit has been reached');
         agent.dispose(visit);
         void agent.tick();
         return json(202, { saved: true });
       }
       if (!guard.reserve(id, { requests: 1 })) throw new RequestError(429, 'The session request limit has been reached');
       const store = agent.storeFor(visit);
-      if (path === '/api/cases/approve') {
+      if (path === '/api/decisions/defer') {
+        const { kind, id: entity, defer } = body;
+        const exists = typeof entity === 'string' && (kind === 'review' && store.actionStatus(entity) === 'review' ||
+          kind === 'case' && agent.casesFor(visit).list().some(item => item.id === entity &&
+            ['awaiting-approval', 'manual-intervention'].includes(item.status)));
+        if (!exists || typeof defer !== 'boolean') throw new RequestError(409, 'This decision is unavailable');
+        store.deferDecision(kind, entity, defer ? visit.day + 3 : null);
+        return json(200, { saved: true });
+      }
+      if (path === '/api/agent') {
+        if (!['pause', 'resume'].includes(body.action)) throw new RequestError(400, 'Unknown agent control');
+        const paused = body.action === 'pause';
+        if (!guard.changeAgentPause(id, paused)) throw new RequestError(409, 'The agent cannot change state now');
+        store.record('preference', paused ? 'You paused the agent' : 'You resumed the agent', { authorization: 'Your decision' });
+        if (!paused) guard.makeDue(id);
+        void agent.tick();
+        return json(200, { saved: true });
+      }
+      if (path === '/api/cases/keep') {
+        const caseStore = agent.casesFor(visit);
+        if (typeof body.id !== 'string' || !caseStore.keepAccount(body.id)) throw new RequestError(409, 'This account is not awaiting a decision');
+        const item = caseStore.list().find(candidate => candidate.id === body.id);
+        store.record('privacy', item.company + ' · You chose to keep the account', { caseId: item.id, company: item.company, status: 'kept', authorization: 'Your decision' });
+        return json(200, { saved: true });
+      }
+      if (path === '/api/cases/approve' || path === '/api/cases/decline') {
         if (typeof body.id !== 'string' || !/^[a-f0-9]{64}$/.test(body.digest ?? '')) {
-          throw new RequestError(400, 'Review the current request before approving');
+          throw new RequestError(400, 'Review the current request before deciding');
         }
-        if (agent.casesFor(visit).approve(body.id, body.digest).status !== 'approved') {
+        const caseStore = agent.casesFor(visit);
+        const approved = path.endsWith('/approve');
+        if (!(approved ? caseStore.approve(body.id, body.digest).status === 'approved' : caseStore.decline(body.id, body.digest))) {
           throw new RequestError(409, 'This request is no longer awaiting approval');
         }
-        guard.makeDue(id);
-        void agent.tick();
+        const item = caseStore.list().find(item => item.id === body.id);
+        store.record('privacy', `${item.company} · ${approved ? 'You approved the deletion request' : 'You declined the deletion request'}`,
+          { caseId: item.id, company: item.company, status: item.status, authorization: 'Your decision' });
+        if (approved) {
+          guard.makeDue(id);
+          void agent.tick();
+        }
         return json(202, { saved: true });
       }
       if (path === '/api/preferences') {

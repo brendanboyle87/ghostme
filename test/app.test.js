@@ -187,6 +187,12 @@ test('configured Gmail stays owner-only when the synthetic hostname is public', 
   });
   assert.equal(await hostedStatus('/api/status'), 200);
   assert.equal(await hostedStatus('/api/owner/gmail/status'), 404);
+  assert.equal(await hostedStatus('/api/owner/diagnostics'), 404);
+  assert.equal((await request('/api/owner/diagnostics'))[0], 404);
+  const [diagnosticStatus, diagnostics] = await request('/api/owner/diagnostics', { headers: { Authorization: authorization } });
+  assert.equal(diagnosticStatus, 200);
+  assert.equal(diagnostics.guard.state, 'active');
+  assert.equal(diagnostics.guard.fly.limit, 3);
   assert.equal((await request('/api/owner/gmail/status'))[0], 401);
   assert.equal((await request('/api/owner/gmail/status', { headers: { Authorization: authorization } }))[0], 200);
   assert.equal((await request('/api/owner/gmail/connect', { json: { confirm: true },
@@ -249,4 +255,41 @@ test('the durable worker lease prevents overlapping processing across connection
   assert.equal(second.startJob(id), null);
   first.finishJob(lease, job);
   assert.ok(second.startJob(id));
+});
+
+test('automatic playback persists its two pause controls and respects the real expiry', t => {
+  const h = harness(t);
+  const filename = join(h.directory, 'playback.sqlite');
+  const expiresAt = initialTime + 120_000;
+  let guard = openGuard(filename, { now: h.now, expiresAt });
+  t.after(() => guard.close());
+  const id = guard.openVisit({ playback: true });
+  guard.finishJob(guard.startJob(id), guard.due());
+  assert.equal(guard.playback(id).nextAt, initialTime + 25_000);
+  assert.equal(guard.changePlayback(id, 'pause'), true);
+  h.setTime(initialTime + 30_000);
+  assert.equal(guard.due(), undefined);
+  guard.makeDue(id);
+  const manuallyQueued = guard.due();
+  assert.equal(manuallyQueued.day, 0);
+  guard.finishJob(guard.startJob(id), manuallyQueued);
+  assert.equal(guard.changePlayback(id, 'resume'), true);
+  guard.finishJob(guard.startJob(id), guard.due());
+  assert.equal(guard.changeAgentPause(id, true), true);
+  guard.close();
+  guard = openGuard(filename, { now: h.now, expiresAt });
+  h.setTime(initialTime + 70_000);
+  assert.equal(guard.due(), undefined);
+  assert.equal(guard.advance(id, 7), false);
+  assert.equal(guard.changeAgentPause(id, false), true);
+  h.setTime(initialTime + 95_000);
+  const next = guard.due();
+  assert.equal(next.day, 1);
+  guard.finishJob(guard.startJob(id), next);
+  h.setTime(expiresAt);
+  assert.equal(guard.due(), null);
+  assert.equal(guard.openVisit({ playback: true }), null);
+  assert.equal(guard.changePlayback(id, 'pause'), false);
+  assert.equal(guard.advance(id, 7), false);
+  assert.equal(guard.snapshot(id).state, 'expired');
 });

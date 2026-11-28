@@ -108,6 +108,28 @@ export function openCases(filename, { now = Date.now } = {}) {
     });
   }
 
+  function decline(id, digest) {
+    return atomic(() => {
+      const row = get(id);
+      if (!row || row.status !== 'awaiting-approval' || digest !== row.details.digest) return false;
+      db.prepare(`UPDATE privacy_cases SET status='declined',details=? WHERE id=?`)
+        .run(JSON.stringify({ ...row.details, nextAction: 'The retained draft is available in case history.' }), id);
+      writeHistory(id, 'declined', 'You declined the request. GhostMe left the company record alone.');
+      return true;
+    });
+  }
+
+  function keepAccount(id) {
+    return atomic(() => {
+      const row = get(id);
+      if (!row || row.company_id !== 'wander-club' || row.status !== 'manual-intervention') return false;
+      db.prepare(`UPDATE privacy_cases SET status='kept',details=? WHERE id=?`)
+        .run(JSON.stringify({ ...row.details, nextAction: 'You chose to keep this account.' }), id);
+      writeHistory(id, 'kept', 'You chose to keep the account. GhostMe left the membership alone.');
+      return true;
+    });
+  }
+
   function discover(profiles, day) {
     for (const companyId of Object.keys(policies)) {
       const related = profiles.filter(profile => profile.domain === `${companyId}.example`);
@@ -205,5 +227,5 @@ export function openCases(filename, { now = Date.now } = {}) {
     }
   }
 
-  return { list, approve, advance, companyOperation, close: () => db.close() };
+  return { list, approve, decline, keepAccount, advance, companyOperation, close: () => db.close() };
 }

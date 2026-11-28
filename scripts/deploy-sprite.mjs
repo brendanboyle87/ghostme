@@ -17,7 +17,7 @@ const port = 8080;
 const projectLabel = 'project:ghostme';
 const files = Object.freeze([
   'package.json', 'package-lock.json',
-  'public/app.js', 'public/index.html', 'public/styles.css',
+  'public/app.js', 'public/views.js', 'public/index.html', 'public/styles.css',
   'scripts/runtime-control.mjs',
   'src/agent.js', 'src/cases.js', 'src/classifier.js', 'src/companies.js', 'src/email.js',
   'src/gmail.js', 'src/gmail-owner.js', 'src/guard.js', 'src/server.js', 'src/sprite-hold.js', 'src/store.js', 'src/worker.js'

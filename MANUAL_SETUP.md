@@ -44,6 +44,10 @@ sprite proxy -o <org-slug> -s <sprite-name> 3001:8080
 
 Verify the dashboard at `http://127.0.0.1:3001` through the proxy and confirm the hosted URL denies an unauthenticated request. Use Sprite Services to restore processes after a cold wake and the local Sprite Tasks API for an active autonomous run that needs to survive idle detection. Keep task holds short and stop renewals at expiry or circuit-breaker trip. [Private URL and proxy](https://docs.fly.io/sprites/working-with-sprites), [Managed services](https://docs.fly.io/sprites/concepts/services), [Tasks API](https://docs.fly.io/sprites/keeping-sprites-running)
 
+## Agent-first synthetic review
+
+Run the application locally and open **Experience GhostMe** to start automatic playback. Owner testing requires no Gmail consent. Follow the private walkthrough before approving any hosted work. Gmail remains **Coming soon** until the dedicated test mailbox is verified. [Private review](docs/PRIVATE_REVIEW.md)
+
 ## Official TypeSafeAI Sprites Connector
 
 1. In [TypeSafe API Keys](https://console.typesafe.ai/keys), select the approved TypeSafe organization and create a dedicated GhostMe key. Developers can create keys when the organization has available credits. Keys belong to the organization and TypeSafe has no per-key spend cap. [TypeSafe key permissions](https://help.typesafe.ai/articles/8310295754-who-can-create-and-manage-api-keys)

@@ -102,7 +102,7 @@ function policy(profile, group, decision, store) {
 
 export async function processMailbox({
   store, provider, classifier = null, guard, job, signal, now = Date.now, liveAllowance = 8,
-  isCurrent = () => true, synthetic = true
+  isCurrent = () => true, synthetic = true, onPhase = () => {}
 }) {
   function check() {
     signal.throwIfAborted();
@@ -111,11 +111,13 @@ export async function processMailbox({
     }
   }
   check();
+  onPhase('discovering');
   const mailbox = await provider.listMessages({ signal });
   if (!Array.isArray(mailbox) || mailbox.length > 5000) throw new Error('Mailbox exceeds the fixture limit');
   const previousDay = Number(store.checkpoint('day') ?? -1);
   const { observed, groups } = aggregate(mailbox, previousDay);
-  store.rememberMessages(observed);
+  const added = store.rememberMessages(observed);
+  onPhase('evaluating');
   const currentGroups = new Map(groups.map(group => [group.id, group]));
   let liveRemaining = liveAllowance;
   for (const group of groups) {
@@ -159,7 +161,7 @@ export async function processMailbox({
     const [status, reason, eligible, reviewKind] = policy(profile, group, decision, store) ?? [];
     const data = {
       name: group.name, domain: group.domain, sender: group.sender, senderCategory: group.senderCategory,
-      description: group.description,
+      description: group.description, listIdentity: group.listKey.startsWith('list:') ? group.listKey.split(':').at(-1) : null,
       messages: group.messages, unreadRatio: profile.currentUnreadRatio, starredMessages: group.starred,
       first: group.first, last: group.last, preference: profile.explicitMailingListOverride ?? profile.explicitCategoryPreference,
       registration: profile.registrationEvidence, protected: profile.protectedSender, status: status ?? 'observed', reason
@@ -171,11 +173,19 @@ export async function processMailbox({
     });
     store.recoverAcknowledgement(group.id, group.listKey);
     if (group.newActivity && store.actionStatus(group.id) === 'complete') {
-      store.record('followup', `${group.name} · Marketing returned after unsubscribe acknowledgment`);
+      store.record('followup', `${group.name} · Marketing returned after unsubscribe acknowledgment`, {
+        subscriptionId: group.id, company: group.name, day: job.day
+      });
     }
   }
 
-  for (const action of store.queued()) {
+  if (added) store.record(previousDay === -1 ? 'discovery' : 'monitoring',
+    `${added.toLocaleString('en-US')} ${previousDay === -1 ? 'messages scanned' : 'new messages evaluated'}. GhostMe used mailbox metadata.`,
+    { messages: added, profiles: groups.length, day: job.day });
+
+  const pendingActions = store.queued();
+  if (pendingActions.length) onPhase('cleaning');
+  for (const action of pendingActions) {
     check();
     const group = currentGroups.get(action.id);
     if (!group?.candidate.eligible || group.protected || group.starred > 0 || store.kept(group.sender, group.domain) ||

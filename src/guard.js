@@ -17,6 +17,8 @@ const caps = Object.freeze({
   global: { requests: 1536, advance: 1200, resets: 48, cycles: 256, inferences: 96, tokens: 245_760 }
 });
 const maxSessions = 24;
+const playbackDays = [1, 4, 7, 12, 21, 30];
+const finalDemoDay = playbackDays.at(-1);
 
 function loadObject(directory, filename) {
   try {
@@ -37,7 +39,9 @@ export function usableObservation(value, now) {
   return { ...value, observedAt, cycleEnd };
 }
 
-export function openGuard(filename, { now = Date.now, expiresAt = Infinity, runtimeDir = null, flyLimit = 3, followupMs = 120_000 } = {}) {
+export function openGuard(filename, {
+  now = Date.now, expiresAt = Infinity, runtimeDir = null, flyLimit = 3, followupMs = 120_000, playbackIntervalMs = 25_000
+} = {}) {
   if (filename !== ':memory:') mkdirSync(dirname(filename), { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(filename);
   db.exec(`
@@ -52,12 +56,19 @@ export function openGuard(filename, { now = Date.now, expiresAt = Infinity, runt
     CREATE TABLE IF NOT EXISTS visits (
       id TEXT PRIMARY KEY, created INTEGER NOT NULL, expires INTEGER NOT NULL,
       day INTEGER NOT NULL DEFAULT 0, due INTEGER NOT NULL, followup INTEGER NOT NULL,
-      generation INTEGER NOT NULL DEFAULT 1
+      generation INTEGER NOT NULL DEFAULT 1, agent_paused INTEGER NOT NULL DEFAULT 0
     ) STRICT;
     CREATE TABLE IF NOT EXISTS request_windows (
       key TEXT PRIMARY KEY, bucket INTEGER NOT NULL, count INTEGER NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS playback (
+      id TEXT PRIMARY KEY, state TEXT NOT NULL, next INTEGER NOT NULL, deadline INTEGER NOT NULL,
+      remaining INTEGER NOT NULL, completed INTEGER
+    ) STRICT;
   `);
+  if (!db.prepare('PRAGMA table_info(visits)').all().some(column => column.name === 'agent_paused')) {
+    db.exec('ALTER TABLE visits ADD COLUMN agent_paused INTEGER NOT NULL DEFAULT 0');
+  }
   const read = db.prepare('SELECT value FROM service WHERE key = ?');
   const save = db.prepare('INSERT INTO service VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
   const readUsage = db.prepare('SELECT count FROM usage WHERE owner = ? AND kind = ?');
@@ -133,6 +144,38 @@ export function openGuard(filename, { now = Date.now, expiresAt = Infinity, runt
   }
 
   const visit = db.prepare('SELECT * FROM visits WHERE id = ? AND expires > ?');
+  const playbackFor = db.prepare('SELECT * FROM playback WHERE id = ?');
+  const writePlayback = db.prepare(`INSERT INTO playback VALUES (?, 'playing', ?, ?, 0, NULL)
+    ON CONFLICT(id) DO UPDATE SET state='playing', next=excluded.next, deadline=excluded.deadline, remaining=0, completed=NULL`);
+
+  function beginPlayback(id, time) {
+    writePlayback.run(id, time + playbackIntervalMs, time + playbackIntervalMs * playbackDays.length + 60_000);
+  }
+
+  function advanceVisit(current, target, time) {
+    db.prepare('UPDATE visits SET day = ?, due = ? WHERE id = ?').run(target, time, current.id);
+    if (target === finalDemoDay) {
+      db.prepare(`UPDATE playback SET state='finishing', next=0 WHERE id=? AND state IN ('playing','paused')`).run(current.id);
+    } else {
+      db.prepare(`UPDATE playback SET next=? WHERE id=? AND state='playing'`).run(time + playbackIntervalMs, current.id);
+    }
+  }
+
+  function schedulePlayback(time) {
+    db.prepare(`UPDATE playback SET state='limited', next=0 WHERE state='playing' AND deadline <= ?
+      AND id IN (SELECT id FROM visits WHERE agent_paused=0)`).run(time);
+    const ready = db.prepare(`SELECT v.* FROM visits v JOIN playback p ON p.id=v.id
+      WHERE v.expires > ? AND v.agent_paused=0 AND v.due=0 AND p.state='playing' AND p.next <= ?
+      ORDER BY p.next, v.id LIMIT 1`).get(time, time);
+    if (!ready) return;
+    const target = playbackDays.find(day => day > ready.day);
+    if (!target || !reserveInside(ready.id, { advance: target - ready.day })) {
+      db.prepare(`UPDATE playback SET state='limited', next=0 WHERE id=?`).run(ready.id);
+      return;
+    }
+    advanceVisit(ready, target, time);
+  }
+
   return {
     close: () => db.close(),
     stopped,
@@ -155,42 +198,103 @@ export function openGuard(filename, { now = Date.now, expiresAt = Infinity, runt
         return globallyAccepted && (!id || meter.get(id, bucket).count <= 40);
       });
     },
-    openVisit() {
+    openVisit({ playback = false } = {}) {
       return transaction(() => {
         if (stopped() || count('*', 'visits') >= maxSessions) return null;
         const id = randomBytes(24).toString('base64url');
         const created = now();
         const expires = created + dayMs;
         db.prepare('INSERT INTO visits (id, created, expires, due, followup) VALUES (?, ?, ?, ?, ?)')
-          .run(id, created, expires, created, created + followupMs);
+          .run(id, created, expires, created, playback ? 0 : created + followupMs);
+        if (playback) beginPlayback(id, created);
         writeUsage.run('*', 'visits', 1);
         return id;
       });
     },
     advance(id, days) {
       return transaction(() => {
-        if (!reserveInside(id, { requests: 1, advance: days })) return false;
-        return Boolean(db.prepare('UPDATE visits SET day = day + ?, due = ? WHERE id = ? AND expires > ?')
-          .run(days, now(), id, now()).changes);
+        const time = now();
+        const current = visit.get(id, time);
+        if (!current || current.agent_paused) return false;
+        const playing = ['playing', 'paused', 'finishing'].includes(playbackFor.get(id)?.state);
+        const target = playing ? Math.min(finalDemoDay, current.day + days) : current.day + days;
+        if (target <= current.day || !reserveInside(id, { requests: 1, advance: target - current.day })) return false;
+        advanceVisit(current, target, time);
+        return true;
       });
     },
-    reset(id) {
+    reset(id, { playback = false } = {}) {
       return transaction(() => {
         if (!reserveInside(id, { requests: 1, resets: 1 })) return false;
-        return Boolean(db.prepare(`UPDATE visits SET generation = generation + 1, day = 0, due = ?, followup = ?
-          WHERE id = ? AND expires > ?`).run(now(), now() + followupMs, id, now()).changes);
+        const time = now();
+        const updated = db.prepare(`UPDATE visits SET generation = generation + 1, day = 0, due = ?, followup = ?, agent_paused=0
+          WHERE id = ? AND expires > ?`).run(time, playback ? 0 : time + followupMs, id, time).changes;
+        if (!updated) return false;
+        if (playback) beginPlayback(id, time);
+        else db.prepare('DELETE FROM playback WHERE id = ?').run(id);
+        return true;
       });
+    },
+    playback(id) {
+      const run = playbackFor.get(id);
+      return run ? { state: run.state, totalDays: finalDemoDay, completedAt: run.completed, nextAt: run.next || null } : null;
+    },
+    changePlayback(id, action) {
+      return transaction(() => {
+        const time = now();
+        const run = playbackFor.get(id);
+        const current = visit.get(id, time);
+        if (!current || !run) return false;
+        if (action === 'pause' && run.state === 'playing' && reserveInside(id, { requests: 1 })) {
+          db.prepare(`UPDATE playback SET state='paused', next=0, remaining=max(0, deadline-?) WHERE id=?`).run(current.agent_paused || time, id);
+          return true;
+        }
+        if (action === 'resume' && !current.agent_paused && run.state === 'paused' && run.remaining > 0 && reserveInside(id, { requests: 1 })) {
+          db.prepare(`UPDATE playback SET state='playing', next=?, deadline=? WHERE id=?`)
+            .run(time + playbackIntervalMs, time + run.remaining, id);
+          db.prepare('UPDATE visits SET due=? WHERE id=? AND due=0').run(time, id);
+          return true;
+        }
+        return false;
+      });
+    },
+    changeAgentPause(id, paused) {
+      return transaction(() => {
+        const time = now();
+        const current = visit.get(id, time);
+        if (!current || stopped()) return false;
+        if (paused === Boolean(current.agent_paused)) return true;
+        db.prepare('UPDATE visits SET agent_paused=? WHERE id=?').run(paused ? time : 0, id);
+        if (!paused) {
+          const elapsed = Math.max(0, time - current.agent_paused);
+          db.prepare(`UPDATE playback SET deadline=deadline+?, next=next+? WHERE id=? AND state='playing'`)
+            .run(elapsed, elapsed, id);
+        }
+        return true;
+      });
+    },
+    playbackHoldUntil() {
+      const time = now();
+      return db.prepare(`SELECT max(p.deadline) deadline FROM playback p JOIN visits v ON v.id=p.id
+        WHERE p.state='playing' AND v.agent_paused=0 AND p.next <= ? AND p.deadline > ? AND v.expires > ?`)
+        .get(time + playbackIntervalMs + 1_000, time, time).deadline ?? 0;
     },
     due() {
       const time = now();
       return transaction(() => {
-        db.prepare('UPDATE visits SET day = day + 1, due = ?, followup = ? WHERE followup > 0 AND followup <= ? AND expires > ?')
+        if (stopped()) return null;
+        schedulePlayback(time);
+        db.prepare('UPDATE visits SET day = day + 1, due = ?, followup = ? WHERE agent_paused=0 AND followup > 0 AND followup <= ? AND expires > ?')
           .run(time, time + recurringJobMs, time, time);
-        return db.prepare('SELECT * FROM visits WHERE expires > ? AND due > 0 AND due <= ? ORDER BY due, id LIMIT 1').get(time, time);
+        return db.prepare('SELECT * FROM visits WHERE expires > ? AND agent_paused=0 AND due > 0 AND due <= ? ORDER BY due, id LIMIT 1').get(time, time);
       });
     },
     nextDue() {
-      const value = db.prepare('SELECT min(due) time FROM (SELECT due, expires FROM visits UNION ALL SELECT followup, expires FROM visits) WHERE due > 0 AND expires > ?')
+      const value = db.prepare(`SELECT min(due) time FROM (
+        SELECT due, expires FROM visits WHERE agent_paused=0 UNION ALL SELECT followup, expires FROM visits WHERE agent_paused=0 UNION ALL
+        SELECT min(p.next, p.deadline), v.expires FROM playback p JOIN visits v ON v.id=p.id
+          WHERE p.state='playing' AND v.agent_paused=0 AND v.due=0
+      ) WHERE due > 0 AND expires > ?`)
         .get(now()).time;
       return value ?? null;
     },
@@ -199,14 +303,18 @@ export function openGuard(filename, { now = Date.now, expiresAt = Infinity, runt
       transaction(() => {
         db.prepare('UPDATE visits SET generation = 0 WHERE id = ? AND expires <= ?').run(id, now());
         db.prepare('DELETE FROM request_windows WHERE key = ?').run(id);
+        db.prepare('DELETE FROM playback WHERE id = ?').run(id);
       });
     },
     makeDue(id) {
       db.prepare('UPDATE visits SET due = ? WHERE id = ? AND expires > ?').run(now(), id, now());
     },
     dropDue(job) {
-      db.prepare(`UPDATE visits SET due = 0 WHERE id = ? AND due = ? AND generation = ? AND day = ?`)
-        .run(job.id, job.due, job.generation, job.day);
+      transaction(() => {
+        const changed = db.prepare('UPDATE visits SET due=0 WHERE id=? AND due=? AND generation=? AND day=?')
+          .run(job.id, job.due, job.generation, job.day).changes;
+        if (changed) db.prepare(`UPDATE playback SET state='limited', next=0 WHERE id=? AND state IN ('playing','finishing')`).run(job.id);
+      });
     },
     startJob(id) {
       const jobCost = hotHour * cycleMs / 3_600_000;
@@ -221,12 +329,17 @@ export function openGuard(filename, { now = Date.now, expiresAt = Infinity, runt
         return lease;
       });
     },
-    finishJob(lease, job, retryAfter = null) {
+    finishJob(lease, job, retryAfter = null, succeeded = true) {
       transaction(() => {
         if (get('lease') !== lease) return;
         save.run('lease-until', '0');
-        db.prepare('UPDATE visits SET due = ? WHERE id = ? AND due = ? AND generation = ? AND day = ?')
-          .run(retryAfter ?? 0, job.id, job.due, job.generation, job.day);
+        const changed = db.prepare('UPDATE visits SET due = ? WHERE id = ? AND due = ? AND generation = ? AND day = ?')
+          .run(retryAfter ?? 0, job.id, job.due, job.generation, job.day).changes;
+        if (changed && !retryAfter && !succeeded) {
+          db.prepare(`UPDATE playback SET state='failed', next=0 WHERE id=? AND state IN ('playing','finishing')`).run(job.id);
+        } else if (changed && !retryAfter && job.day === finalDemoDay) {
+          db.prepare(`UPDATE playback SET state='complete', completed=? WHERE id=? AND state='finishing'`).run(now(), job.id);
+        }
       });
     },
     leaseUntil: () => Number(get('lease-until')),

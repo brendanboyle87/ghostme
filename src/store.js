@@ -31,7 +31,7 @@ export function openStore(filename, { autonomous = true, now = Date.now } = {}) 
       created INTEGER NOT NULL, PRIMARY KEY(kind, value)
     ) STRICT;
     CREATE TABLE IF NOT EXISTS events (
-      id INTEGER PRIMARY KEY, kind TEXT NOT NULL, note TEXT NOT NULL, created INTEGER NOT NULL
+      id INTEGER PRIMARY KEY, kind TEXT NOT NULL, note TEXT NOT NULL, created INTEGER NOT NULL, details TEXT
     ) STRICT;
     CREATE TABLE IF NOT EXISTS spend (
       id INTEGER PRIMARY KEY, units INTEGER NOT NULL CHECK (units > 0), created INTEGER NOT NULL
@@ -42,6 +42,9 @@ export function openStore(filename, { autonomous = true, now = Date.now } = {}) 
     CREATE TABLE IF NOT EXISTS rules (
       kind TEXT NOT NULL CHECK (kind IN ('category', 'list')), key TEXT NOT NULL,
       preference TEXT NOT NULL CHECK (preference IN ('keep', 'review', 'remove')), PRIMARY KEY(kind, key)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS deferrals (
+      kind TEXT NOT NULL, entity TEXT NOT NULL, until_day INTEGER NOT NULL, PRIMARY KEY(kind, entity)
     ) STRICT;
     CREATE TABLE IF NOT EXISTS simulated_unsubscribes (
       list TEXT PRIMARY KEY, operation TEXT NOT NULL UNIQUE, created INTEGER NOT NULL, day INTEGER NOT NULL
@@ -57,14 +60,17 @@ export function openStore(filename, { autonomous = true, now = Date.now } = {}) 
         ELSE 'verification'
       END WHERE status = 'review'`);
   }
+  if (!db.prepare('PRAGMA table_info(events)').all().some(column => column.name === 'details')) {
+    db.exec('ALTER TABLE events ADD COLUMN details TEXT');
+  }
 
   const getSetting = db.prepare('SELECT value FROM settings WHERE key = ?');
   const saveSetting = db.prepare(`INSERT INTO settings VALUES (?, ?) ON CONFLICT(key)
     DO UPDATE SET value = excluded.value`);
   db.prepare('INSERT OR IGNORE INTO settings VALUES (?, ?)').run('autonomous', autonomous ? '1' : '0');
   db.prepare(`INSERT OR IGNORE INTO settings VALUES ('mission', 'v1')`).run();
-  const note = db.prepare('INSERT INTO events (kind, note, created) VALUES (?, ?, ?)');
-  const record = (kind, detail) => note.run(kind, detail, now());
+  const note = db.prepare('INSERT INTO events (kind, note, created, details) VALUES (?, ?, ?, ?)');
+  const record = (kind, detail, evidence) => note.run(kind, detail, now(), evidence ? JSON.stringify(evidence) : null);
   const setting = key => getSetting.get(key)?.value;
   const transaction = work => {
     db.exec('BEGIN IMMEDIATE');
@@ -126,8 +132,10 @@ export function openStore(filename, { autonomous = true, now = Date.now } = {}) 
     addMail,
     rememberMessages(mail) {
       const insert = db.prepare(`INSERT OR IGNORE INTO mail VALUES (?, '', '', '', '', 0, '', ?, ?)`);
-      transaction(() => {
-        for (const item of mail) insert.run(item.id, item.protected ? 'protected' : 'preserved', now());
+      return transaction(() => {
+        let added = 0;
+        for (const item of mail) added += insert.run(item.id, item.protected ? 'protected' : 'preserved', now()).changes;
+        return added;
       });
     },
     getProfile(id) {
@@ -149,11 +157,18 @@ export function openStore(filename, { autonomous = true, now = Date.now } = {}) 
           action.id, action.message, action.sender, action.domain, action.label, action.status, action.reason,
           action.eligible ? 1 : 0, now(), action.reviewKind ?? null
         );
-        if (result.changes) record(action.status, `${action.label} · ${action.reason}`);
+        if (result.changes) record(action.status, `${action.label} · ${action.reason}`, {
+          subscriptionId: action.id, company: action.label, reason: action.reason
+        });
         return Boolean(result.changes);
       });
     },
     actionStatus: id => db.prepare('SELECT status FROM actions WHERE id = ?').get(id)?.status,
+    deferDecision(kind, id, day) {
+      if (day === null) db.prepare('DELETE FROM deferrals WHERE kind=? AND entity=?').run(kind, id);
+      else db.prepare(`INSERT INTO deferrals VALUES (?, ?, ?) ON CONFLICT(kind,entity)
+        DO UPDATE SET until_day=excluded.until_day`).run(kind, id, day);
+    },
     recoverAcknowledgement(id, list) {
       transaction(() => {
         const acknowledgment = db.prepare('SELECT 1 FROM simulated_unsubscribes WHERE list = ? AND operation = ?')
@@ -174,7 +189,12 @@ export function openStore(filename, { autonomous = true, now = Date.now } = {}) 
           db.prepare(`UPDATE actions SET status = 'kept', eligible = 0, reason = 'Kept by mailing-list preference', review_kind = NULL,
             updated = ? WHERE id = ? AND status IN ('queued', 'review')`).run(now(), value);
         }
-        record('preference', 'Standing preference updated');
+        const profile = kind === 'list' && db.prepare('SELECT data FROM profiles WHERE id = ?').get(value);
+        const label = profile ? JSON.parse(profile.data).name : null;
+        record('preference', label ? `${label} · Preference set to ${decision}` : `Category preference set to ${decision}`, {
+          subscriptionId: label ? value : null, company: label, category: kind === 'category' ? value : null,
+          authorization: 'Your standing preference'
+        });
       });
     },
     companyUnsubscribed: list => Boolean(db.prepare('SELECT 1 FROM simulated_unsubscribes WHERE list = ?').get(list)),
@@ -214,6 +234,12 @@ export function openStore(filename, { autonomous = true, now = Date.now } = {}) 
             WHERE id = ? AND status = 'review' AND eligible = 1`).run(now(), id)
           : db.prepare(`UPDATE actions SET status = 'kept', reason = 'Kept after review', review_kind = NULL, updated = ?
             WHERE id = ? AND status = 'review'`).run(now(), id);
+        if (result.changes) {
+          const { label } = db.prepare('SELECT label FROM actions WHERE id = ?').get(id);
+          record('preference', `${label} · ${allow ? 'You approved this unsubscribe' : 'You chose to leave this list alone'}`, {
+            subscriptionId: id, company: label, authorization: 'Your decision'
+          });
+        }
         return Boolean(result.changes);
       });
     },
@@ -225,12 +251,14 @@ export function openStore(filename, { autonomous = true, now = Date.now } = {}) 
     finishAction(id, complete, reason, { from = 'in_flight', reviewKind = 'verification' } = {}) {
       transaction(() => {
         const status = complete ? 'complete' : 'review';
+        const previous = db.prepare('SELECT label, reason FROM actions WHERE id=?').get(id);
         const result = db.prepare(`UPDATE actions SET status = ?, reason = ?, eligible = ?, review_kind = ?, updated = ?
           WHERE id = ? AND status = ?`).run(status, reason, reviewKind === 'preference' && !complete ? 1 : 0,
           complete ? null : reviewKind, now(), id, from);
         if (result.changes) {
-          const { label } = db.prepare('SELECT label FROM actions WHERE id = ?').get(id);
-          record(complete ? 'unsubscribe' : 'review', `${label} · ${reason}`);
+          record(complete ? 'unsubscribe' : 'review', `${previous.label} · ${reason}`, {
+            subscriptionId: id, company: previous.label, reason, authorization: previous.reason
+          });
         }
       });
     },
@@ -258,7 +286,9 @@ export function openStore(filename, { autonomous = true, now = Date.now } = {}) 
         actions: db.prepare(`SELECT id, sender, domain, label, status, reason, eligible, updated, review_kind reviewKind FROM actions
           WHERE status != 'in_flight' ORDER BY CASE status WHEN 'review' THEN 0 WHEN 'complete' THEN 1 ELSE 2 END, updated DESC, id LIMIT 180`).all(),
         keep: db.prepare('SELECT * FROM keep ORDER BY created DESC').all(),
-        events: db.prepare('SELECT * FROM events ORDER BY id DESC LIMIT 50').all(),
+        deferrals: db.prepare('SELECT kind, entity, until_day untilDay FROM deferrals').all(),
+        events: db.prepare('SELECT * FROM events ORDER BY id DESC LIMIT 250').all()
+          .map(event => ({ ...event, details: event.details ? JSON.parse(event.details) : null })),
         mailCount: db.prepare('SELECT count(*) count FROM mail').get().count,
         protectedCount: db.prepare(`SELECT count(*) count FROM mail WHERE disposition = 'protected'`).get().count,
         profiles: db.prepare('SELECT id, data, decision FROM profiles ORDER BY id LIMIT 180').all()

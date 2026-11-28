@@ -42,26 +42,37 @@ export function createAgent({ guard, dataDir, companies, classifier, hold, now =
 
   function unsubscribe({ sessionId, generation, listKey, operationId, day }) {
     const visit = guard.visit(sessionId);
-    if (guard.stopped() || !visit || visit.generation !== generation) return { status: 'inactive-session' };
+    if (guard.stopped() || !visit || visit.agent_paused || visit.generation !== generation) return { status: 'inactive-session' };
     return storeFor(visit).recordCompanyUnsubscribe(listKey, operationId, day);
   }
 
   function companyPrivacy(event) {
     const visit = guard.visit(event.sessionId);
-    if (guard.stopped() || !visit || visit.generation !== event.generation || event.day > visit.day) {
+    if (guard.stopped() || !visit || visit.agent_paused || visit.generation !== event.generation || event.day > visit.day) {
       return { status: 'unavailable' };
     }
     return casesFor(visit).companyOperation(event);
   }
 
-  async function execute(job, lease, store) {
+  async function maintainPlaybackHold() {
+    if (!hold) return;
+    const remaining = Math.min(guard.playbackHoldUntil() - now(), guard.remainingUntilExpiry());
+    if (stopped.signal.aborted || guard.stopped() || remaining <= 0) await hold.release?.();
+    else await hold.refresh?.(Math.min(remaining, 55_000));
+  }
+
+  async function execute(job, lease, store, setPhase) {
     const timeout = AbortSignal.timeout(cycleMs - 250);
     const signal = AbortSignal.any([timeout, stopped.signal]);
-    const isCurrent = () => guard.visit(job.id)?.generation === job.generation;
+    const isCurrent = () => {
+      const visit = guard.visit(job.id);
+      return visit && !visit.agent_paused && visit.generation === job.generation;
+    };
     let retry = null;
+    let succeeded = false;
     try {
       store.recoverActions();
-      await hold?.refresh(Math.min(cycleMs, job.expires - now(), guard.remainingUntilExpiry()));
+      await hold?.refresh?.(Math.min(cycleMs, job.expires - now(), guard.remainingUntilExpiry()));
       const provider = new SyntheticEmail({
         sessionId: job.id,
         generation: job.generation,
@@ -70,33 +81,48 @@ export function createAgent({ guard, dataDir, companies, classifier, hold, now =
         actionToken: companies.actionToken,
         subscription: (_company, listKey) => store.companySubscription(listKey)
       });
-      const needsAnotherCycle = await processMailbox({ store, provider, classifier, guard, job, signal, now, isCurrent });
-      if (!guard.stopped() && isCurrent()) {
+      const needsAnotherCycle = await processMailbox({
+        store, provider, classifier, guard, job, signal, now, isCurrent, onPhase: setPhase
+      });
+      const playback = guard.playback(job.id);
+      if (!guard.stopped() && isCurrent() && (!playback || job.day >= 7)) {
+        setPhase('investigating');
         const caseStore = casesFor(job);
-        const previous = new Map(caseStore.list().map(item => [item.id, item.status]));
+        const previous = new Map(caseStore.list().map(item => [item.id, item.history.length]));
         await caseStore.advance({
           profiles: store.snapshot().profiles, day: job.day, sessionId: job.id, generation: job.generation,
           baseUrl: companies.baseUrl, actionToken: companies.actionToken, signal
         });
         for (const item of caseStore.list()) {
-          if (previous.get(item.id) !== item.status) store.record('privacy', `${item.company} · ${item.history.at(-1).detail}`);
+          for (const event of item.history.slice(previous.get(item.id) ?? 0)) {
+            const authorized = ['awaiting-response', 'provider-reports-completion'].includes(event.status);
+            store.record('privacy', `${item.company} · ${event.detail}`, {
+              caseId: item.id, company: item.company, status: event.status,
+              authorization: authorized ? 'You approved the exact privacy draft and follow-up scope' : 'Standing privacy mission'
+            });
+          }
         }
       }
+      succeeded = true;
+      store.setCheckpoint('failed', 0);
       if (needsAnotherCycle) retry = now() + 100;
     } catch (error) {
-      if (!stopped.signal.aborted && !guard.stopped() && isCurrent()) {
+      if (!stopped.signal.aborted && guard.visit(job.id)?.agent_paused) {
+        retry = now();
+      } else if (!stopped.signal.aborted && !guard.stopped() && isCurrent()) {
         const attempts = Number(store.checkpoint('attempts') ?? 0) + 1;
         store.setCheckpoint('attempts', attempts);
         if (attempts <= 2) retry = now() + 5000 * attempts;
-        store.record('review', attempts <= 2 ? 'Worker interrupted. It will retry from its checkpoint.' :
+        if (!retry) store.setCheckpoint('failed', 1);
+        store.record('error', attempts <= 2 ? 'Worker interrupted. It will retry from its checkpoint.' :
           'Worker reached its retry limit. Review required.');
         if (!timeout.aborted) onError(error);
       }
     } finally {
       if (!retry) store.setCheckpoint('attempts', 0);
-      guard.finishJob(lease, job, retry);
+      guard.finishJob(lease, job, retry, succeeded);
       try {
-        await hold?.release();
+        await maintainPlaybackHold();
       } catch (error) {
         onError(error);
       }
@@ -107,7 +133,7 @@ export function createAgent({ guard, dataDir, companies, classifier, hold, now =
     clearTimeout(timer);
     if (stopped.signal.aborted || guard.stopped()) return;
     const next = guard.nextDue();
-    if (next === null || (deployed && next - now() > 15_000)) return;
+    if (next === null || (deployed && next - now() > 15_000 && guard.playbackHoldUntil() <= now())) return;
     timer = setTimeout(() => void tick(), Math.max(0, next - now(), guard.leaseUntil() - now()));
   }
 
@@ -117,26 +143,27 @@ export function createAgent({ guard, dataDir, companies, classifier, hold, now =
       dispose(visit);
       guard.retire(visit.id);
     }
-    if (stopped.signal.aborted || guard.stopped()) return Promise.resolve();
+    if (stopped.signal.aborted || guard.stopped()) return maintainPlaybackHold().catch(onError);
     const job = guard.due();
     if (!job) {
       queueNext();
-      return Promise.resolve();
+      return maintainPlaybackHold().catch(onError);
     }
     const lease = guard.startJob(job.id);
     if (!lease) {
       if (!guard.stopped() && guard.leaseUntil() <= now()) guard.dropDue(job);
       queueNext();
-      return Promise.resolve();
+      return maintainPlaybackHold().catch(onError);
     }
     const store = storeFor(job);
-    const work = execute(job, lease, store).catch(onError).finally(() => {
+    const run = { job, store, phase: 'initializing', work: null };
+    active = run;
+    run.work = execute(job, lease, store, phase => { run.phase = phase; }).catch(onError).finally(() => {
       active = undefined;
       if (guard.visit(job.id)?.generation !== job.generation) dispose(job);
       queueNext();
     });
-    active = { work, store };
-    return work;
+    return run.work;
   }
 
   return {
@@ -145,11 +172,18 @@ export function createAgent({ guard, dataDir, companies, classifier, hold, now =
     dispose,
     unsubscribe,
     companyPrivacy,
+    phaseFor(visit) {
+      if (visit.agent_paused) return 'paused';
+      if (active?.job.id === visit.id && active.job.generation === visit.generation) return active.phase;
+      if (visit.due && visit.due <= now()) return 'queued';
+      return storeFor(visit).checkpoint('failed') === '1' ? 'failed' : 'idle';
+    },
     tick,
     async stop() {
       stopped.abort();
       clearTimeout(timer);
       await active?.work;
+      await maintainPlaybackHold().catch(onError);
       for (const caseStore of cases.values()) caseStore.close();
       cases.clear();
       for (const store of stores.values()) store.close();
