@@ -1,0 +1,14 @@
+.DS_Store
+node_modules/
+.env
+.env.*
+!.env.example
+.ghostme/
+.sprite
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.log
+coverage/
+playwright-report/
+test-results/
