@@ -1,0 +1,11 @@
+# GhostMe decisions
+
+| Decision | Reason |
+| --- | --- |
+| Keep the v2.3 source byte-for-byte in Git | Sections 3.1–3.3 govern all deployment and runtime decisions. |
+| Start with a private GitHub repository | Source can be made public following a review of the complete publishable history. The application has a separate owner-controlled gate. |
+| Use a single Node service and SQLite in the initial implementation | The specification describes TypeScript, React, Vite, Tailwind, and Hono/Fastify as preferences. Node's native HTTP and SQLite allow the current implementation to run locally and on one Sprite without external services. Validate the application contract and choose further framework work on its merits. |
+| Separate real UTC from the demo timeline | A demo advance or reset cannot extend deployment or reset spending counters. |
+| Use live Jev only for synthetic profiles while Gmail/provider terms are unresolved | Keep Gmail-derived data out of external inference. The official connector retains the provider key. |
+| Use short Tasks API holds only for work in progress | Sprite services may suspend when idle. The agent needs a verified scheduled or event-driven wake, with no keep-alive loop. |
+| Pause and restrict access on stale billing evidence | A local estimate can stop app-controlled work, while Fly continues to control billing and storage. |

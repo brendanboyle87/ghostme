@@ -1,0 +1,159 @@
+import { mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { openStore } from './store.js';
+import { openCases } from './cases.js';
+import { processMailbox } from './worker.js';
+import { SyntheticEmail } from './email.js';
+import { cycleMs } from './guard.js';
+
+export function createAgent({ guard, dataDir, companies, classifier, hold, now = Date.now, deployed, onError }) {
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const stores = new Map();
+  const cases = new Map();
+  const stopped = new AbortController();
+  let timer;
+  let active;
+
+  function storeFor(visit) {
+    const name = `${visit.id}-${visit.generation}.sqlite`;
+    if (!stores.has(name)) stores.set(name, openStore(join(dataDir, name), { now }));
+    return stores.get(name);
+  }
+
+  function casesFor(visit) {
+    const name = `${visit.id}-${visit.generation}.sqlite`;
+    if (!cases.has(name)) {
+      storeFor(visit);
+      cases.set(name, openCases(join(dataDir, name), { now }));
+    }
+    return cases.get(name);
+  }
+
+  function dispose(visit) {
+    const name = `${visit.id}-${visit.generation}.sqlite`;
+    const store = stores.get(name);
+    if (active && store === active.store) return;
+    cases.get(name)?.close();
+    cases.delete(name);
+    store?.close();
+    stores.delete(name);
+    for (const suffix of ['', '-wal', '-shm']) rmSync(join(dataDir, name + suffix), { force: true });
+  }
+
+  function unsubscribe({ sessionId, generation, listKey, operationId, day }) {
+    const visit = guard.visit(sessionId);
+    if (guard.stopped() || !visit || visit.generation !== generation) return { status: 'inactive-session' };
+    return storeFor(visit).recordCompanyUnsubscribe(listKey, operationId, day);
+  }
+
+  function companyPrivacy(event) {
+    const visit = guard.visit(event.sessionId);
+    if (guard.stopped() || !visit || visit.generation !== event.generation || event.day > visit.day) {
+      return { status: 'unavailable' };
+    }
+    return casesFor(visit).companyOperation(event);
+  }
+
+  async function execute(job, lease, store) {
+    const timeout = AbortSignal.timeout(cycleMs - 250);
+    const signal = AbortSignal.any([timeout, stopped.signal]);
+    const isCurrent = () => guard.visit(job.id)?.generation === job.generation;
+    let retry = null;
+    try {
+      store.recoverActions();
+      await hold?.refresh(Math.min(cycleMs, job.expires - now(), guard.remainingUntilExpiry()));
+      const provider = new SyntheticEmail({
+        sessionId: job.id,
+        generation: job.generation,
+        day: job.day,
+        baseUrl: companies.baseUrl,
+        actionToken: companies.actionToken,
+        subscription: (_company, listKey) => store.companySubscription(listKey)
+      });
+      const needsAnotherCycle = await processMailbox({ store, provider, classifier, guard, job, signal, now, isCurrent });
+      if (!guard.stopped() && isCurrent()) {
+        const caseStore = casesFor(job);
+        const previous = new Map(caseStore.list().map(item => [item.id, item.status]));
+        await caseStore.advance({
+          profiles: store.snapshot().profiles, day: job.day, sessionId: job.id, generation: job.generation,
+          baseUrl: companies.baseUrl, actionToken: companies.actionToken, signal
+        });
+        for (const item of caseStore.list()) {
+          if (previous.get(item.id) !== item.status) store.record('privacy', `${item.company} · ${item.history.at(-1).detail}`);
+        }
+      }
+      if (needsAnotherCycle) retry = now() + 100;
+    } catch (error) {
+      if (!stopped.signal.aborted && !guard.stopped() && isCurrent()) {
+        const attempts = Number(store.checkpoint('attempts') ?? 0) + 1;
+        store.setCheckpoint('attempts', attempts);
+        if (attempts <= 2) retry = now() + 5000 * attempts;
+        store.record('review', attempts <= 2 ? 'Worker interrupted. It will retry from its checkpoint.' :
+          'Worker reached its retry limit. Review required.');
+        if (!timeout.aborted) onError(error);
+      }
+    } finally {
+      if (!retry) store.setCheckpoint('attempts', 0);
+      guard.finishJob(lease, job, retry);
+      try {
+        await hold?.release();
+      } catch (error) {
+        onError(error);
+      }
+    }
+  }
+
+  function queueNext() {
+    clearTimeout(timer);
+    if (stopped.signal.aborted || guard.stopped()) return;
+    const next = guard.nextDue();
+    if (next === null || (deployed && next - now() > 15_000)) return;
+    timer = setTimeout(() => void tick(), Math.max(0, next - now(), guard.leaseUntil() - now()));
+  }
+
+  function tick() {
+    if (active) return active.work;
+    for (const visit of guard.retiredVisits()) {
+      dispose(visit);
+      guard.retire(visit.id);
+    }
+    if (stopped.signal.aborted || guard.stopped()) return Promise.resolve();
+    const job = guard.due();
+    if (!job) {
+      queueNext();
+      return Promise.resolve();
+    }
+    const lease = guard.startJob(job.id);
+    if (!lease) {
+      if (!guard.stopped() && guard.leaseUntil() <= now()) guard.dropDue(job);
+      queueNext();
+      return Promise.resolve();
+    }
+    const store = storeFor(job);
+    const work = execute(job, lease, store).catch(onError).finally(() => {
+      active = undefined;
+      if (guard.visit(job.id)?.generation !== job.generation) dispose(job);
+      queueNext();
+    });
+    active = { work, store };
+    return work;
+  }
+
+  return {
+    storeFor,
+    casesFor,
+    dispose,
+    unsubscribe,
+    companyPrivacy,
+    tick,
+    async stop() {
+      stopped.abort();
+      clearTimeout(timer);
+      await active?.work;
+      for (const caseStore of cases.values()) caseStore.close();
+      cases.clear();
+      for (const store of stores.values()) store.close();
+      stores.clear();
+    }
+  };
+}

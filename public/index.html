@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>GhostMe</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <a class="wordmark" href="/" aria-label="GhostMe home"><span class="ghost" aria-hidden="true"><i></i><i></i></span>GhostMe</a>
+    <span class="mode">Synthetic inbox</span>
+  </header>
+  <main>
+    <section class="landing" id="landing" hidden aria-labelledby="landing-title">
+      <span class="mode">Alex Morgan’s synthetic inbox</span>
+      <h1 id="landing-title">Your digital life accumulates.<br>GhostMe quietly cleans it up.</h1>
+      <p>Unsubscribe. Delete. Disappear.</p>
+      <p>Give GhostMe a standing mission. It reads mailbox metadata, preserves the mail you value, and asks you about decisions it can’t safely make.</p>
+      <div class="mission-card">
+        <h2>Alex’s standing mission</h2>
+        <p>Remove verified retail and software promotions. Keep technology and travel newsletters. Protect financial, transactional, and security messages. Bring uncertain cases to me.</p>
+      </div>
+      <div class="landing-actions"><button class="primary-button" id="activate" type="button">Activate demo agent</button><button id="gmail" type="button">Connect Gmail</button></div>
+      <p id="landing-feedback" role="status" hidden></p>
+    </section>
+    <section id="dashboard" hidden aria-label="GhostMe dashboard">
+    <header class="overview">
+      <div>
+        <h1>A smaller digital footprint.</h1>
+        <p>Alex’s mission is to remove unwanted subscriptions and protect important mail.</p>
+      </div>
+      <div class="agent"><span class="dot" aria-hidden="true"></span><span id="agent-status">Starting</span></div>
+    </header>
+    <nav class="sections" aria-label="Dashboard sections">
+      <a href="#activity-heading">Activity</a><a href="#review-heading">Exceptions</a>
+      <a href="#subscriptions-heading">Subscriptions</a><a href="#cases-heading">Footprint &amp; cases</a>
+      <a href="#preferences-heading">Preferences</a>
+    </nav>
+    <section class="metrics" aria-label="Inbox summary">
+      <article><h2>Messages scanned</h2><p id="metric-scanned">0</p></article>
+      <article><h2>Unsubscribed</h2><p id="metric-complete">0</p></article>
+      <article><h2>Needs review</h2><p id="metric-review">0</p></article>
+    </section>
+    <p id="feedback" role="status" hidden></p>
+    <section class="timeline" aria-labelledby="timeline-heading">
+      <div><h2 id="timeline-heading">Demo timeline</h2><p><span id="timeline-day">Day 0</span> · Only affects this synthetic inbox</p></div>
+      <div class="timeline-actions">
+        <button data-days="1" type="button">Advance 24 hours</button>
+        <button data-days="7" type="button">Advance 7 days</button>
+        <button data-days="30" type="button">Advance 30 days</button>
+        <button id="reset" type="button">Reset demo</button>
+      </div>
+    </section>
+    <div class="columns">
+      <div class="primary">
+        <section class="panel" aria-labelledby="activity-heading">
+          <div class="panel-heading"><h2 id="activity-heading">Agent activity</h2></div>
+          <div id="history-list" class="rows"><p class="empty">Completed actions will appear here.</p></div>
+        </section>
+        <section class="panel" aria-labelledby="review-heading">
+          <div class="panel-heading"><h2 id="review-heading">Needs review</h2><span id="review-count" class="count">0</span></div>
+          <div id="review-list" class="rows"><p class="empty">Waiting for the first scan.</p></div>
+        </section>
+        <section class="panel" aria-labelledby="subscriptions-heading">
+          <div class="panel-heading"><h2 id="subscriptions-heading">Subscriptions</h2></div>
+          <div id="subscription-list" class="rows"><p class="empty">Discovered lists will appear here.</p></div>
+        </section>
+        <section class="panel" aria-labelledby="cases-heading">
+          <div class="panel-heading"><h2 id="cases-heading">Digital footprint and privacy cases</h2></div>
+          <div id="case-list" class="case-list"><p class="empty">GhostMe will look for registration evidence.</p></div>
+        </section>
+      </div>
+      <aside class="secondary">
+        <section class="panel" aria-labelledby="preferences-heading">
+          <div class="panel-heading"><h2 id="preferences-heading">Preferences</h2></div>
+          <div class="panel-body">
+            <label class="toggle-line">
+              <span><strong>Automatic unsubscribe</strong><small>Applies to verified marketing lists.</small></span>
+              <input type="checkbox" id="autonomous" role="switch" disabled>
+            </label>
+            <form id="preference-form">
+              <label for="keep-value">Always keep</label>
+              <div class="form-line"><input id="keep-value" placeholder="Sender or domain" required maxlength="254" autocomplete="off"><button type="submit">Add</button></div>
+            </form>
+            <ul id="keep-list" class="keep-list" aria-label="Keep preferences"></ul>
+            <details><summary>Category preferences</summary><div id="category-list" class="category-list"></div></details>
+          </div>
+        </section>
+        <section class="panel" aria-labelledby="worker-heading">
+          <div class="panel-heading"><h2 id="worker-heading">Agent status</h2></div>
+          <dl class="details panel-body">
+            <div><dt>Mailbox</dt><dd>Synthetic inbox</dd></div>
+            <div><dt>Classifier</dt><dd id="classifier">Loading</dd></div>
+            <div><dt>Last scan</dt><dd id="heartbeat">Waiting</dd></div>
+            <div><dt>Next scheduled task</dt><dd id="next-due">Waiting</dd></div>
+            <div><dt>Protected messages</dt><dd id="protected">0</dd></div>
+            <div><dt>Potential accounts</dt><dd id="account-count">0</dd></div>
+            <div><dt>Open privacy cases</dt><dd id="open-cases">0</dd></div>
+            <div><dt>Email bodies accessed</dt><dd id="bodies">0</dd></div>
+            <div id="budget-row" hidden><dt>Reserved tokens</dt><dd id="budget"></dd></div>
+            <div id="expiry-row" hidden><dt>Expires</dt><dd id="expiry"></dd></div>
+          </dl>
+        </section>
+      </aside>
+    </div>
+    </section>
+    <section id="gmail-controls" class="panel gmail-controls" hidden aria-labelledby="gmail-heading">
+      <div class="panel-heading"><h2 id="gmail-heading">Dedicated Gmail test inbox</h2></div>
+      <div class="panel-body">
+        <p id="gmail-status" role="status"></p>
+        <div class="landing-actions">
+          <button id="gmail-authorize" type="button">Authorize metadata access</button>
+          <button id="gmail-scan" type="button" hidden>Scan Gmail metadata</button>
+          <button id="gmail-disconnect" type="button" hidden>Disconnect Gmail</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

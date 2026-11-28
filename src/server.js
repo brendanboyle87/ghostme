@@ -1,0 +1,308 @@
+import { createServer } from 'node:http';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { preferenceDefaults } from './store.js';
+import { openGuard, deploymentExpiration } from './guard.js';
+import { createCompanyHandler } from './companies.js';
+import { createGmailOwner } from './gmail-owner.js';
+import { TypeSafeClassifier } from './classifier.js';
+import { createAgent } from './agent.js';
+import { createSpriteHold } from './sprite-hold.js';
+
+const staticRoot = new URL('../public/', import.meta.url);
+const assets = new Map([
+  ['/', ['index.html', 'text/html; charset=utf-8']],
+  ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
+  ['/app.js', ['app.js', 'text/javascript; charset=utf-8']]
+]);
+const digest = value => createHash('sha256').update(value).digest();
+
+function integer(value, fallback, lower, upper) {
+  const result = value === undefined ? fallback : Number(value);
+  if (!Number.isSafeInteger(result) || result < lower || result > upper) {
+    throw new Error('Invalid numerical configuration');
+  }
+  return result;
+}
+
+export function readConfig(env = process.env) {
+  const deployed = env.GHOSTME_SPRITE === '1';
+  const publicDemo = env.GHOSTME_PUBLIC_DEMO === '1';
+  const endpoint = env.GHOSTME_TYPESAFE_ENDPOINT ?? '';
+  const password = env.GHOSTME_PASSWORD ?? '';
+  const date = env.DEPLOYMENT_EXPIRES_AT ?? (deployed ? deploymentExpiration : null);
+  const expiresAt = date ? Date.parse(date) : Infinity;
+  const flyLimit = Number(env.FLY_ESTIMATED_USAGE_LIMIT_USD ?? '3.00');
+  if ((date && !Number.isFinite(expiresAt)) || !Number.isFinite(flyLimit) || flyLimit <= 0 || flyLimit > 3) {
+    throw new Error('Invalid expiration or Fly spending cutoff');
+  }
+  if (endpoint && (!deployed || !Number.isFinite(expiresAt))) throw new Error('Use the live connector from an expiring Sprite');
+  if (deployed && (password.length < 24 || !Number.isFinite(expiresAt))) {
+    throw new Error('Private Sprite deployments require an access password and expiration');
+  }
+  const origins = new Set();
+  if (env.GHOSTME_ORIGIN) {
+    const origin = new URL(env.GHOSTME_ORIGIN);
+    if (origin.protocol !== 'https:' || origin.origin !== env.GHOSTME_ORIGIN) throw new Error('Expected an HTTPS origin');
+    origins.add(origin.origin);
+  }
+  if (publicDemo && (!deployed || !origins.size)) throw new Error('A public demo requires an explicit hosted origin');
+  const runtimeDir = deployed ? (env.GHOSTME_RUNTIME_DIR ?? join(homedir(), 'ghostme-runtime')) : null;
+  return {
+    deployed, publicDemo, endpoint, password, origins, expiresAt, flyLimit, runtimeDir,
+    port: integer(env.PORT, deployed ? 8080 : 3000, 0, 65535),
+    dataDir: env.GHOSTME_DATA_DIR ?? (runtimeDir ?? fileURLToPath(new URL('../.ghostme/', import.meta.url)))
+  };
+}
+
+class RequestError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function jsonBody(request) {
+  if (request.headers['content-type']?.split(';')[0].trim() !== 'application/json') {
+    throw new RequestError(415, 'Expected an application/json body');
+  }
+  let body = '';
+  for await (const chunk of request) {
+    body += chunk;
+    if (body.length > 4096) throw new RequestError(413, 'Request is too large');
+  }
+  try {
+    return JSON.parse(body);
+  } catch {
+    throw new RequestError(400, 'Invalid JSON body');
+  }
+}
+
+function preferenceValue(kind, value) {
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim().toLowerCase();
+  if (normalized.length > 254) return null;
+  const address = normalized.split('@');
+  const domain = address.at(-1);
+  if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(domain)) return null;
+  if (kind === 'domain' && address.length === 1) return normalized;
+  if (kind === 'sender' && address.length === 2 && /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+$/.test(address[0])) return normalized;
+  return null;
+}
+
+export async function startApp({ config = readConfig(), hold, now = Date.now, followupMs, ownerEnv = process.env } = {}) {
+  const classifier = config.endpoint ? new TypeSafeClassifier({ endpoint: config.endpoint }) : null;
+  const guard = openGuard(join(config.dataDir, 'guard.sqlite'), config.runtimeDir ?
+    { now, expiresAt: config.expiresAt, flyLimit: config.flyLimit, runtimeDir: config.runtimeDir, followupMs } :
+    { now, expiresAt: config.expiresAt, flyLimit: config.flyLimit, followupMs });
+  guard.stopped();
+
+  const auth = config.password ? digest(`Basic ${Buffer.from(`ghostme:${config.password}`).toString('base64')}`) : null;
+  const gmailOwner = auth ? createGmailOwner({ env: ownerEnv, now, guard, dataDir: config.dataDir }) : null;
+  const actionToken = randomBytes(32).toString('base64url');
+  const tickToken = randomBytes(32).toString('base64url');
+  if (config.runtimeDir) {
+    mkdirSync(config.runtimeDir, { recursive: true, mode: 0o700 });
+    writeFileSync(join(config.runtimeDir, 'tick.secret'), tickToken, { mode: 0o600 });
+  }
+  let agent;
+  const companyServer = createServer(createCompanyHandler({
+    actionToken,
+    recordUnsubscribe: event => agent.unsubscribe(event),
+    managePrivacy: event => agent.companyPrivacy(event)
+  }));
+  await listen(companyServer, 0, '127.0.0.1');
+  agent = createAgent({
+    guard, dataDir: join(config.dataDir, 'sessions'), classifier, deployed: config.deployed, now,
+    companies: { actionToken, baseUrl: `http://127.0.0.1:${companyServer.address().port}` },
+    hold: hold ?? (config.deployed ? createSpriteHold() : null),
+    onError: error => console.error(`GhostMe worker: ${error.name}`)
+  });
+
+  const server = createServer(async (request, response) => {
+    response.setHeader('Cache-Control', 'no-store');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Referrer-Policy', 'no-referrer');
+    response.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
+    const json = (status, payload) => {
+      response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+      response.end(JSON.stringify(payload));
+    };
+
+    try {
+      const host = request.headers.host ?? '';
+      const isLocal = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/.test(host);
+      if (!isLocal && !config.origins.has(`https://${host}`)) throw new RequestError(403, 'Host is unavailable');
+      const path = new URL(request.url, 'http://localhost').pathname;
+      if (path === '/internal/tick' && request.method === 'POST') {
+        if (!isLocal || request.socket.remoteAddress !== '127.0.0.1' ||
+            !timingSafeEqual(digest(request.headers['x-ghostme-tick'] ?? ''), digest(tickToken))) {
+          throw new RequestError(404, 'Page unavailable');
+        }
+        if (!guard.stopped()) await agent.tick();
+        return json(200, { ...guard.snapshot(), nextDue: guard.nextDue() });
+      }
+
+      const authorized = auth !== null && timingSafeEqual(digest(request.headers.authorization ?? ''), auth);
+      if (auth && !config.publicDemo && !authorized) {
+        response.setHeader('WWW-Authenticate', 'Basic realm="GhostMe", charset="UTF-8"');
+        throw new RequestError(401, 'Private GhostMe dashboard');
+      }
+      const gate = guard.snapshot();
+      if (gate.state === 'expired') {
+        if (request.method === 'GET' && path === '/api/status') return json(410, { gate });
+        throw new RequestError(410, 'GhostMe deployment has expired');
+      }
+      const cookie = /(?:^|;\s*)ghostme=([a-zA-Z0-9_-]{32})(?=;|$)/.exec(request.headers.cookie ?? '')?.[1];
+      const visit = guard.visit(cookie);
+      if (config.publicDemo && !isLocal && !guard.allowPublicRequest(visit?.id)) {
+        throw new RequestError(429, 'The demo is temporarily rate limited');
+      }
+      const origin = request.headers.origin;
+      const originAllowed = (isLocal && origin === `http://${host}`) || (origin === `https://${host}` && config.origins.has(origin));
+      if (gmailOwner && (!config.publicDemo || isLocal) && await gmailOwner.handle(request, response, {
+        path, readJson: jsonBody, json, authorized, originAllowed
+      })) return;
+      if (request.method === 'GET' && assets.has(path)) {
+        const [filename, mime] = assets.get(path);
+        const content = readFileSync(new URL(filename, staticRoot));
+        response.writeHead(200, { 'Content-Type': mime });
+        return response.end(content);
+      }
+      if (request.method === 'GET' && path === '/favicon.ico') return response.writeHead(204).end();
+      if (request.method === 'GET' && path === '/api/status') {
+        if (!visit) return json(200, { activated: false, gate });
+        const data = agent.storeFor(visit).snapshot();
+        const liveDecisions = data.profiles.filter(profile => profile.decision.source === 'typesafe-sprites-connector');
+        return json(200, {
+          ...data, gate, day: visit.day, nextDue: [visit.due, visit.followup].filter(value => value > 0).sort()[0] ?? null,
+          activated: true, provider: 'synthetic', bodiesAccessed: 0,
+          classifier: liveDecisions.length ? 'TypeSafeAI via Sprites' : 'Synthetic rules',
+          liveDecisions: liveDecisions.length, liveConfigured: Boolean(classifier),
+          cases: agent.casesFor(visit).list(),
+          expiresAt: Number.isFinite(config.expiresAt) ? config.expiresAt : null
+        });
+      }
+      if (request.method !== 'POST' || !path.startsWith('/api/')) throw new RequestError(404, 'Page unavailable');
+      if (request.headers['sec-fetch-site'] === 'cross-site' ||
+          (origin && !originAllowed)) {
+        throw new RequestError(403, 'Cross-site changes are blocked');
+      }
+      if (gate.reason) throw new RequestError(409, gate.reason);
+      const body = await jsonBody(request);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new RequestError(400, 'Invalid request');
+      if (path === '/api/activate') {
+        if (body.authorize !== true) throw new RequestError(400, 'Approve the standing mission to activate');
+        const id = visit?.id ?? guard.openVisit();
+        if (!id) throw new RequestError(429, 'The demo session limit has been reached');
+        response.setHeader('Set-Cookie', `ghostme=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400${isLocal ? '' : '; Secure'}`);
+        void agent.tick();
+        return json(202, { saved: true });
+      }
+      if (!visit) throw new RequestError(403, 'Activate the demo agent first');
+      const { id } = visit;
+      if (path === '/api/timeline') {
+        if (![1, 7, 30].includes(body.days)) throw new RequestError(400, 'Choose a supported time advance');
+        if (!guard.advance(id, body.days)) throw new RequestError(429, 'Time advance limit reached');
+        void agent.tick();
+        return json(202, { saved: true });
+      }
+      if (path === '/api/reset') {
+        if (body.confirm !== true) throw new RequestError(400, 'Confirm the synthetic reset');
+        if (!guard.reset(id)) throw new RequestError(429, 'The reset limit has been reached');
+        agent.dispose(visit);
+        void agent.tick();
+        return json(202, { saved: true });
+      }
+      if (!guard.reserve(id, { requests: 1 })) throw new RequestError(429, 'The session request limit has been reached');
+      const store = agent.storeFor(visit);
+      if (path === '/api/cases/approve') {
+        if (typeof body.id !== 'string' || !/^[a-f0-9]{64}$/.test(body.digest ?? '')) {
+          throw new RequestError(400, 'Review the current request before approving');
+        }
+        if (agent.casesFor(visit).approve(body.id, body.digest).status !== 'approved') {
+          throw new RequestError(409, 'This request is no longer awaiting approval');
+        }
+        guard.makeDue(id);
+        void agent.tick();
+        return json(202, { saved: true });
+      }
+      if (path === '/api/preferences') {
+        if (typeof body.autonomous === 'boolean') {
+          store.setAutonomous(body.autonomous);
+        } else if (['category', 'list'].includes(body.kind)) {
+          const key = body.kind === 'category' ? body.value : body.listId;
+          const supported = body.kind === 'category' ? Object.hasOwn(preferenceDefaults, key) :
+            typeof key === 'string' && /^[a-f0-9]{64}$/.test(key) && store.getProfile(key);
+          if (!supported || !['keep', 'review', 'remove'].includes(body.preference)) throw new RequestError(400, 'Invalid preference');
+          store.setRule(body.kind, key, body.preference);
+        } else {
+          const value = preferenceValue(body.kind, body.value);
+          if (!value || typeof body.enabled !== 'boolean') throw new RequestError(400, 'Enter a valid sender or domain');
+          store.setPreference(body.kind, value, body.enabled);
+        }
+        return json(200, { saved: true });
+      }
+      if (path === '/api/review') {
+        if (!/^[a-f0-9]{64}$/.test(body.id ?? '') || typeof body.allow !== 'boolean') throw new RequestError(400, 'Invalid review decision');
+        if (!store.decide(body.id, body.allow)) throw new RequestError(409, 'This action cannot be changed');
+        if (body.allow) {
+          guard.makeDue(id);
+          void agent.tick();
+        }
+        return json(200, { saved: true });
+      }
+      throw new RequestError(404, 'Page unavailable');
+    } catch (error) {
+      if (error instanceof RequestError) {
+        if (!response.destroyed) json(error.status, { error: error.message });
+      } else {
+        console.error(`GhostMe request: ${error.name}`);
+        if (!response.destroyed) json(500, { error: 'GhostMe could not complete the request' });
+      }
+    }
+  });
+
+  try {
+    await listen(server, config.port, config.deployed ? '0.0.0.0' : '127.0.0.1');
+  } catch (error) {
+    await closeServer(companyServer);
+    await agent.stop();
+    await gmailOwner?.close();
+    guard.close();
+    throw error;
+  }
+  void agent.tick();
+  return {
+    server, guard, agent,
+    async close() {
+      const ownerStopped = gmailOwner?.close();
+      await closeServer(server);
+      await agent.stop();
+      await ownerStopped;
+      await closeServer(companyServer);
+      guard.close();
+    }
+  };
+}
+
+function listen(server, port, host) {
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, host, resolve);
+  });
+}
+
+function closeServer(server) {
+  return new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.umask(0o077);
+  const app = await startApp();
+  console.log(`GhostMe is running on port ${app.server.address().port}`);
+  for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => void app.close());
+}
