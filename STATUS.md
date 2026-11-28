@@ -14,6 +14,8 @@
 | Automations | The two-hour watchdog, December 2 05:05 UTC shutdown and 14:00 UTC final verification are active as local Codex tasks. The actual scheduled runner completed a read-only Fly and billing preflight at 19:59 UTC. A second one-time run delivered the guarded worker wake at 20:08 UTC while the Sprite was warm-suspended and the dashboard was closed. The owner poll checkpoint advanced without reprocessing the canary. A bounded authenticated cold trigger at 20:22 UTC also ran the due owner poll and preserved the completed case. The temporary task is paused. Both shutdown commands returned not due before their UTC guards. |
 | Release | Private owner review is available. Public access, the social announcement, and the entry await owner approval. Gmail remains Coming soon. |
 
+The owner paused recurring mailbox wakes for private review. The saved watchdog configuration passed a dry run with zero Sprite runtime calls. The private workspace can check due mail on service startup and through **Check for mail**. The last verified poll found zero new messages in both inboxes.
+
 ## Private FitTrack evidence
 
 | UTC on November 28 | Persisted event |

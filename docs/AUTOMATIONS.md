@@ -74,6 +74,8 @@ The available desktop application tool supports standalone local recurring sched
 
 ### Authorized autonomous wake
 
+Recurring mailbox wakes are currently disabled for private review. Owner checks run through the private app, and the budget and shutdown tasks remain active.
+
 When approving a bounded recurring worker wake, set `allowScheduledTick` and add `workerWake` with an approved UTC `firstAt`, `everyHours: 6`, and `maxWakes: 16` in the ignored target record. The watchdog first checks billing, the authorization, the immutable target, and the inventory. It sends at most one authenticated wake for each eligible slot and persists its dispatch before issuing it. The app may sleep between jobs. A timed-out delivery is ambiguous and is left to the next slot. Verify a real wake with the private dashboard closed before claiming hosted autonomy.
 
 ### GhostMe Cost Watchdog prompt
