@@ -187,11 +187,15 @@ export function management(config, command = runCommand) {
     async createService(definition) { return api(servicePath, { method: 'PUT', body: definition, json: false }); },
     async stopService() { await api(`${servicePath}/stop`, { method: 'POST', json: false }); },
     async sessions() {
-      const sessions = await api(`${spritePath}/exec`);
-      if (!Array.isArray(sessions) || !sessions.every(session => Number.isSafeInteger(session.id) && typeof session.is_active === 'boolean')) {
+      const response = await api(`${spritePath}/exec`);
+      const legacy = Array.isArray(response);
+      const sessions = legacy ? response : response?.sessions;
+      if (!Array.isArray(sessions) || (!legacy && (response.error || response.count !== sessions.length)) ||
+          !sessions.every(session => Number.isSafeInteger(session?.id) && (legacy ? typeof session.is_active === 'boolean' :
+            session.is_active === true || session.is_active === undefined))) {
         throw problem('Sprite session inventory is incomplete');
       }
-      return sessions.filter(session => session.is_active);
+      return legacy ? sessions.filter(session => session.is_active) : sessions;
     },
     async stopSession(id) {
       await api(`${spritePath}/exec/${id}/kill?signal=SIGTERM`, { method: 'POST', json: false });
