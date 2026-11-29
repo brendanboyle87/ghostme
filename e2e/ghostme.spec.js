@@ -8,15 +8,15 @@ import { buildPanelFixtures } from '../src/email.js';
 const seedCount = buildPanelFixtures().length;
 const capture = process.env.GHOSTME_CAPTURE_SCREENSHOTS === '1';
 
-async function runOnDisk(options = {}) {
+async function runOnDisk({ env, ...options } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'ghostme-browser-'));
-  let app = await startApp({ config: readConfig({ PORT: '0', GHOSTME_DATA_DIR: dir }), ...options });
+  let app = await startApp({ config: readConfig({ ...env, PORT: '0', GHOSTME_DATA_DIR: dir }), ...options });
   const port = app.server.address().port;
   return {
     url: 'http://127.0.0.1:' + port,
     async restart() {
       await app.close();
-      app = await startApp({ config: readConfig({ PORT: String(port), GHOSTME_DATA_DIR: dir }), ...options });
+      app = await startApp({ config: readConfig({ ...env, PORT: String(port), GHOSTME_DATA_DIR: dir }), ...options });
     },
     async close() {
       try { await app.close(); } finally { await rm(dir, { recursive: true, force: true }); }
@@ -28,6 +28,42 @@ const nav = page => page.getByRole('navigation', { name: 'Workspace' });
 const dialog = page => page.getByRole('dialog', { name: 'Record details' });
 const day = page => page.getByTestId('demo-day');
 const status = (origin, cookie) => fetch(origin + '/api/status', { headers: { cookie } }).then(response => response.json());
+
+test('private AgentMail starts with category preferences and shows the automatic outcome', async ({ browser }) => {
+  const user = 'user@agentmail.example';
+  const password = 'fixture-owner-password';
+  const message = {
+    inbox_id: user, message_id: '<fixture@offers.example.com>', labels: ['received'], from: 'store@offers.example.com',
+    timestamp: new Date(Date.now() - 60_000).toISOString(), subject: 'Sneakers on sale',
+    authentication_results: { dkim: 'pass', dkim_domain: 'offers.example.com' },
+    headers: { 'List-Unsubscribe': '<mailto:leave@offers.example.com>' }
+  };
+  const sent = [];
+  const app = await runOnDisk({
+    env: { GHOSTME_PASSWORD: password, GHOSTME_AGENTMAIL_USER_INBOX: user, GHOSTME_AGENTMAIL_BUSINESS_INBOX: 'business@agentmail.example' },
+    mailProvider: {
+      async listMessages({ inbox }) { return { messages: inbox === user ? [message] : [] }; },
+      async getMessage() { return message; },
+      async send({ to }) { sent.push(to); return { messageId: '<sent@example.com>', threadId: 'fixture-thread' }; }
+    }
+  });
+  const context = await browser.newContext({ httpCredentials: { username: 'ghostme', password } });
+  try {
+    const page = await context.newPage();
+    await page.goto(app.url);
+    await page.getByRole('button', { name: 'Experience GhostMe' }).click();
+    await nav(page).getByRole('link', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: 'Start with automatic unsubscribe' }).click();
+    await expect(page.getByRole('combobox', { name: 'AgentMail Retail promotions' })).toHaveValue('remove');
+    await expect(page.getByText('Automatic opt-out under your category preference.')).toBeVisible();
+    await nav(page).getByRole('link', { name: 'Activity', exact: true }).click();
+    await expect(page.getByText('AgentMail accepted the email unsubscribe for sending')).toBeVisible();
+    expect(sent).toEqual(['leave@offers.example.com']);
+  } finally {
+    await context.close();
+    await app.close();
+  }
+});
 
 test('the agent-first workspace handles routine work, decisions, privacy approval and replay', async ({ page, browser }) => {
   const app = await runOnDisk();

@@ -35,6 +35,8 @@ The HTTPS path lets the owner verify the selected original message and separatel
 
 The private Sprite update preserved the completed FitTrack case and submitted one real email opt-out for Old Navy at **23:32:37 UTC**. The authenticated sender supplied a dedicated branded `leave.` address with a dotted token and no List-ID. GhostMe rechecked the exact approved envelope. AgentMail returned message and thread identifiers, and SQLite recorded one attempt and the monitoring state. Retailer processing is pending confirmation.
 
+The local category-preference test started with nine existing inbox messages across three AgentMail fixture pages. The normal worker accepted two email opt-outs and one verified one-click fixture submission under the default category rules. It preserved technology and transactional mail, held an unauthenticated message and an unsupported request, and left the FitTrack request awaiting approval. A preference change applied to already scanned mail. A restart picked up a new eligible message without an open dashboard, and an idle worker issued no scheduled polling requests. All 53 Node tests and four Chromium journeys passed, including private Settings activation and the live activity entry with fixture transport. The Sprite was kept off at the owner's request. No category-authorized submission has been tested live.
+
 ## Measured local fixtures
 
 | Measure | Result |

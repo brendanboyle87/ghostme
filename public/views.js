@@ -152,6 +152,9 @@ function home(ctx) {
     el('section', { className: 'signal-bar', 'aria-label': 'Workspace summary' },
       ...[['Subscriptions handled', count], ['Work items pending', pending], ['Needs your attention', needs.length]].map(([name, value]) =>
         el('div', {}, el('strong', {}, formatNumber(value)), el('span', {}, name)))),
+    data.liveMail?.activated && data.liveMail.totals && card(heading('Private AgentMail inbox', link('Open mailbox settings', '/app/settings', 'quiet')),
+      liveInboxTotals(data.liveMail.totals),
+      muted(data.liveMail.scanPending ? 'Checking the inbox' : 'Last check · ' + timestamp(data.liveMail.lastPoll))),
     finished && card(heading('Your demo summary'), muted(
       formatNumber(data.mailCount) + ' messages scanned · ' + formatNumber(data.protectedCount) + ' protected messages · ' +
       formatNumber(reported) + (reported === 1 ? ' company reported completion' : ' companies reported completion') + ' · ' +
@@ -180,9 +183,13 @@ function activity(ctx) {
   const groups = { unsubscribes: ['unsubscribe'], preserved: ['kept'], privacy: ['privacy'], decisions: ['review', 'preference'], errors: ['error'] };
   const selected = groups[ctx.filters.activity];
   const events = ctx.data.events.filter(event => eventKinds[event.kind] && (!selected || selected.includes(event.kind)));
+  const liveEvents = (ctx.data.liveMail?.events ?? []).filter(event => ['agentmail-external', 'agentmail-controlled'].includes(event.details?.provenance) &&
+    (!selected || selected.includes(event.kind)));
   return el('div', { className: 'stack' },
     title('Activity', 'A history of what GhostMe did, what it found, and what changed.'),
     filters(ctx, 'activity', [['all', 'All activity'], ['unsubscribes', 'Unsubscribes'], ['preserved', 'Preserved'], ['privacy', 'Privacy cleanup'], ['decisions', 'Decisions'], ['errors', 'Errors']]),
+    liveEvents.length > 0 && card(heading('Private AgentMail activity'), liveEvents.map(event => el('div', { className: 'timeline-entry' },
+      el('strong', {}, event.note), muted([event.details.authorization, timestamp(event.created)].filter(Boolean).join(' · '))))),
     card(events.length ? activityRows(ctx, events) : empty('No activity matches this filter.')));
 }
 
@@ -255,11 +262,13 @@ function privacy(ctx) {
       empty(current === 'resolved' ? 'No cases have reached a recorded outcome.' : 'Account discoveries appear after GhostMe reviews the evidence.')));
 }
 
-function preferenceSelect(ctx, category, value, profile = null) {
+function preferenceSelect(ctx, category, value, profile = null, live = false) {
   const select = el('select', {
-    'aria-label': profile ? 'Mailing-list preference' : categoryNames[category],
-    'data-control': profile ? 'profile-preference' : 'pref-' + category,
-    onChange: event => void ctx.mutate('/api/preferences', profile ?
+    'aria-label': live ? 'AgentMail ' + categoryNames[category] : profile ? 'Mailing-list preference' : categoryNames[category],
+    'data-control': live ? 'live-pref-' + category : profile ? 'profile-preference' : 'pref-' + category,
+    onChange: event => live ? void ctx.mutate('/api/owner/agentmail', {
+      action: 'live-category-preference', category, preference: event.target.value
+    }) : void ctx.mutate('/api/preferences', profile ?
       { kind: 'list', listId: profile.id, preference: event.target.value } :
       { kind: 'category', value: category, preference: event.target.value })
   }, ['keep', 'review', 'remove'].map(item => el('option', { value: item }, item[0].toUpperCase() + item.slice(1))));
@@ -313,6 +322,10 @@ export function renderView(ctx, route) {
     '/app/subscriptions': subscriptions, '/app/privacy-cases': privacy, '/app/settings': settings })[route](ctx);
 }
 
+function liveInboxTotals(totals) {
+  return facts(label('Automatic opt-outs submitted', totals.automaticSubmitted), label('Lists kept', totals.kept), label('Lists for review', totals.review));
+}
+
 function liveMailbox(ctx) {
   const mail = ctx.data.liveMail;
   if (!mail?.configured) return null;
@@ -324,22 +337,35 @@ function liveMailbox(ctx) {
     muted('Incoming mail is evaluated on real time. The fictional FitTrack case uses its own accelerated clock.'),
     facts(label('Connection', health), label('User mailbox', mail.userInbox), label('Business mailbox', mail.businessInbox),
       label('Last mailbox check', timestamp(mail.lastPoll)), label('Synthetic history', formatNumber(mail.historyCount ?? 0))),
-    el('div', { className: 'actions' }, !mail.activated ? action('Start private mailbox review', () => dispatch('activate'), 'primary') :
-      [action('Check for mail', () => dispatch('poll')), action(mail.paused ? 'Resume private worker' : 'Pause private worker', () =>
-        dispatch(mail.paused ? 'resume' : 'pause'))]),
+    mail.activated && mail.totals && liveInboxTotals(mail.totals),
+    muted('Remove allows verified marketing opt-outs from this inbox, including recent mail already here. Keep preserves a category. Review leaves the decision to you.'),
+    mail.activated ? el('div', { className: 'preference-grid' }, Object.entries(mail.categoryRules ?? {}).map(([category, value]) =>
+      el('label', {}, el('span', {}, categoryNames[category]), preferenceSelect(ctx, category, value, null, true)))) :
+      muted('Default Remove categories are retail promotions, restaurant promotions and software marketing.'),
+    el('div', { className: 'actions' }, !mail.activated ? [
+      action('Start private mailbox review', () => dispatch('activate')),
+      action('Start with automatic unsubscribe', () => dispatch('activate-with-preferences'), 'primary')
+    ] : [!mail.paused && action('Check for mail', () => dispatch('poll')),
+      (mail.autonomous || !mail.paused) && action(mail.autonomous ? 'Switch AgentMail to review first' : 'Enable automatic AgentMail unsubscribe',
+        () => dispatch('live-autonomous', { enabled: !mail.autonomous })),
+      action(mail.paused ? 'Resume private worker' : 'Pause private worker', () => dispatch(mail.paused ? 'resume' : 'pause'))]),
+    mail.scanPending && muted('A mailbox scan is queued or in progress.'),
     mail.activated && el('p', {}, 'Fictional case day ' + mail.day + '. ', !mail.paused && mail.day < 28 &&
       action('Advance only the fictional case 7 days', () => dispatch('advance'))),
     (mail.newsletters ?? []).length > 0 && heading('Incoming external email'),
     (mail.newsletters ?? []).map(item => el('div', { className: 'timeline-entry' },
       el('strong', {}, item.sender), muted([item.category, item.mechanism, item.decision].join(' · ')),
+      item.senderCategory && muted((categoryNames[item.senderCategory] ?? item.senderCategory) + ' · ' +
+        (item.preference === 'keep' ? 'Keep' : item.preference === 'review' ? 'Review' : 'Remove')),
       item.accountEvidence && muted(item.accountEvidence),
+      item.submissionSource === 'standing-preference' && muted('Automatic opt-out under your category preference.'),
       item.submittedAt && muted(item.postSubmission ? 'Later marketing observed after submission.' :
         item.monitored ? 'No further marketing observed during the monitoring period.' :
           item.oneClick?.state === 'submitted' ? 'Mailing list accepted the request. Monitoring for later marketing.' :
             'Request accepted for sending. Monitoring for later marketing.'),
       item.status === 'outcome-unconfirmed' && muted('Delivery outcome requires review.'),
-      liveOneClickControls(item, dispatch, mail.paused),
-      liveEmailUnsubscribeControls(item, dispatch, mail.paused))));
+      item.preference !== 'keep' && [liveOneClickControls(item, dispatch, mail.paused),
+        liveEmailUnsubscribeControls(item, dispatch, mail.paused)])));
 }
 
 function liveEmailUnsubscribeControls(item, dispatch, paused) {

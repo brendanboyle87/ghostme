@@ -189,8 +189,9 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
         if (request.method === 'GET' && path === '/api/owner/agentmail') {
           if (!live) return json(200, { configured: false });
           const owner = guard.visit(liveOwnerId);
-          const history = owner && agent.storeFor(owner).snapshot();
-          return json(200, { ...live.status(), activated: Boolean(owner), day: owner?.day ?? 0,
+          const store = owner && agent.storeFor(owner);
+          const history = store?.snapshot();
+          return json(200, { ...live.status(store), activated: Boolean(owner), day: owner?.day ?? 0,
             paused: Boolean(owner?.agent_paused), phase: owner ? agent.phaseFor(owner) : 'idle', nextDue: owner?.due || null, cases: owner ? agent.casesFor(owner).list() : [],
             historyCount: history?.mailCount ?? 0, events: (history?.events ?? []).filter(event =>
               ['classifier', 'discovery', 'privacy', 'unsubscribe', 'review'].includes(event.kind)).slice(0, 12) });
@@ -199,12 +200,24 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
             request.headers['sec-fetch-site'] === 'cross-site') throw new RequestError(404, 'Page unavailable');
         if (gate.state !== 'active') throw new RequestError(409, 'GhostMe is temporarily paused');
         const body = await jsonBody(request);
+        const activating = ['activate', 'activate-with-preferences'].includes(body?.action);
         let owner = guard.visit(liveOwnerId);
-        if (!owner && (body?.action !== 'activate' || !guard.enableLiveOwner())) throw new RequestError(409, 'Activate the private mailbox first');
+        if (!owner && (!activating || !guard.enableLiveOwner())) throw new RequestError(409, 'Activate the private mailbox first');
         owner = guard.visit(liveOwnerId);
         if (body.action === 'pause' || body.action === 'resume') {
           if (!guard.changeAgentPause(liveOwnerId, body.action === 'pause')) throw new RequestError(409, 'Agent state could not change');
           if (body.action === 'pause') return json(202, { saved: true });
+        } else if (body.action === 'live-autonomous' || body.action === 'activate-with-preferences') {
+          const enabled = activating ? true : body.enabled;
+          if (typeof enabled !== 'boolean') throw new RequestError(400, 'Invalid automatic unsubscribe setting');
+          if (enabled && owner.agent_paused) throw new RequestError(409, 'The private worker is paused');
+          live.setAutonomous(agent.storeFor(owner), enabled);
+          if (!enabled) return json(202, { saved: true });
+        } else if (body.action === 'live-category-preference') {
+          if (!Object.hasOwn(preferenceDefaults, body.category) || !['keep', 'review', 'remove'].includes(body.preference)) {
+            throw new RequestError(400, 'Invalid category preference');
+          }
+          agent.storeFor(owner).setRule('category', body.category, body.preference);
         } else if (body.action === 'approve' || body.action === 'decline') {
           const caseStore = agent.casesFor(owner);
           const id = typeof body.id === 'string' ? body.id : '';
@@ -232,7 +245,12 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
           throw new RequestError(400, 'Unknown AgentMail control');
         }
         const days = body.action === 'advance' ? 7 : 0;
-        const earliest = body.action === 'poll' ? live.nextPoll() : now();
+        const scanning = activating || body.action === 'poll';
+        if (scanning) {
+          if (owner.agent_paused) throw new RequestError(409, 'The private worker is paused');
+          live.requestScan();
+        }
+        const earliest = scanning ? live.nextPoll() : now();
         if (days && !guard.requestLiveCycle({ days, earliest })) throw new RequestError(409, 'The controlled clock is paused or has reached its limit');
         if (!days) guard.requestLiveCycle({ earliest });
         void agent.tick();
@@ -399,6 +417,11 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
     await gmailOwner?.close();
     guard.close();
     throw error;
+  }
+  const owner = live && guard.visit(liveOwnerId);
+  if (owner && !owner.agent_paused && !guard.stopped()) {
+    live.requestScan();
+    guard.requestLiveCycle({ earliest: live.nextPoll() });
   }
   void agent.tick();
   return {

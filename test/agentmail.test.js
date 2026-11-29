@@ -223,6 +223,142 @@ test('private owner refreshes an existing message without List-ID, rejects a cha
   assert.equal(provider.sent.length, 1);
 });
 
+test('live launch applies category preferences to an existing mixed inbox and restarts without polling continuously', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'ghostme-live-preferences-'));
+  let time = Date.UTC(2026, 10, 28);
+  const now = () => time;
+  const provider = inboxFixture(now);
+  const listMessages = provider.listMessages;
+  const getMessage = provider.getMessage;
+  const calls = [];
+  const rawCalls = [];
+  const posts = [];
+  const updates = 'offers@updates.example.com';
+  const noListRecipient = 'Leave-aB-d.42@leave.style.example.com';
+  const headers = domain => ({ 'List-Unsubscribe': '<mailto:leave@' + domain + '>' });
+  const oneClickHeaders = {
+    'List-Unsubscribe': '<https://manage.example.com/unsubscribe>, <mailto:leave@updates.example.com>',
+    'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click'
+  };
+  provider.deliver('sales@style.example.com', user, 'Take 30% off jeans', '', {
+    headers: { 'List-Unsubscribe': '<mailto:' + noListRecipient + '>' }
+  });
+  provider.deliver(updates, user, 'Takeout offer', '', { headers: oneClickHeaders });
+  const signed = provider.deliver('marketing@shoes.example.com', user, 'Sneakers on sale', '', { headers: oneClickHeaders });
+  provider.deliver('editor@engineering.example.com', user, 'Open source developer newsletter', '', { headers: headers('engineering.example.com') });
+  provider.deliver('digest@weekly.example.com', user, 'Weekly newsletter', '', { headers: headers('weekly.example.com') });
+  provider.deliver('promos@mixed.example.com', user, 'Sneakers on sale', '', { headers: headers('mixed.example.com') });
+  provider.deliver('promos@unsupported.example.com', user, 'Denim on sale', '', {
+    headers: { 'List-Unsubscribe': '<mailto:leave@unsupported.example.com?body=unreviewed%20content>' }
+  });
+  const spoof = provider.deliver('promos@spoof.example.com', user, 'Free shipping offer', '', { headers: headers('spoof.example.com') });
+  spoof.authentication_results = {};
+  // Put protected evidence for a promotional sender on a later page under another List-ID.
+  provider.deliver('promos@mixed.example.com', user, 'Order confirmation', '', { headers: {
+    ...headers('mixed.example.com'), 'List-ID': '<transactions.mixed.example.com>'
+  } });
+  provider.listMessages = async options => {
+    calls.push(options.inbox);
+    const { messages } = await listMessages(options);
+    const start = Number(options.pageToken ?? 0);
+    return { messages: messages.slice(start, start + 3),
+      ...(start + 3 < messages.length && { next_page_token: String(start + 3) }) };
+  };
+  provider.getRawMessage = async (inbox, id) => {
+    assert.equal(inbox, user);
+    rawCalls.push(id);
+    if (id !== signed.message_id) throw new AgentMailError('original message', 403);
+    return Buffer.from('synthetic-original');
+  };
+  provider.getMessage = async (inbox, id) => {
+    const message = await getMessage(inbox, id);
+    assert.equal(inbox, user);
+    return message;
+  };
+  const oneClick = {
+    async verify(raw, { messageId }) {
+      assert.equal(raw.toString(), 'synthetic-original');
+      assert.equal(messageId, signed.message_id);
+      return { url: 'https://manage.example.com/unsubscribe' };
+    },
+    async post(candidate) { posts.push(candidate.url); return { status: 'submitted' }; }
+  };
+  const config = { ...readConfig({ PORT: '0', GHOSTME_DATA_DIR: directory, GHOSTME_PASSWORD: 'fixture-owner-password' }),
+    userInbox: user, businessInbox: business };
+  let app;
+  let origin;
+  const auth = 'Basic ' + Buffer.from('ghostme:' + config.password).toString('base64');
+  const boot = async () => {
+    app = await startApp({ config, now, mailProvider: provider, oneClick, ownerEnv: {} });
+    origin = 'http://127.0.0.1:' + app.server.address().port;
+  };
+  t.after(async () => { await app?.close(); rmSync(directory, { recursive: true, force: true }); });
+  const path = '/api/owner/agentmail';
+  const send = (action, fields = {}) => fetch(origin + path, { method: 'POST', headers: {
+    Authorization: auth, Origin: origin, 'Content-Type': 'application/json'
+  }, body: JSON.stringify({ action, ...fields }) });
+  const status = () => fetch(origin + path, { headers: { Authorization: auth } }).then(response => response.json());
+  const drain = async () => {
+    for (let step = 0; step < 6; step += 1) {
+      time += 200;
+      await app.agent.tick();
+    }
+  };
+
+  await boot();
+  assert.equal((await status()).autonomous, false);
+  assert.equal(calls.length, 0);
+  assert.equal((await send('activate-with-preferences')).status, 202);
+  await app.agent.tick();
+  assert.equal(provider.sent.length, 0);
+  assert.equal(posts.length, 0);
+  await drain();
+  const active = await status();
+  assert.equal(active.autonomous, true);
+  assert.equal(active.scanPending, false);
+  assert.equal(active.cases.find(item => item.companyId === 'fittrack').status, 'awaiting-approval');
+  assert.deepEqual(new Set(provider.sent.map(item => item.to)), new Set([noListRecipient, 'leave@updates.example.com']));
+  assert.equal(provider.sent.length, 2);
+  assert.deepEqual(posts, ['https://manage.example.com/unsubscribe']);
+  assert.equal(rawCalls.length, 2);
+  assert.equal(active.newsletters.filter(item => item.submissionSource === 'standing-preference' && item.status === 'monitoring').length, 3);
+  assert.equal(active.totals.automaticSubmitted, 3);
+  assert.equal(active.totals.kept, 3);
+  assert.equal(active.newsletters.find(item => item.sender === 'editor@engineering.example.com').preference, 'keep');
+  assert.equal(active.newsletters.find(item => item.sender === 'digest@weekly.example.com').preference, 'review');
+  assert.ok(active.newsletters.filter(item => item.sender === 'promos@mixed.example.com').every(item => item.preference === 'keep'));
+  assert.match(active.newsletters.find(item => item.sender === 'promos@unsupported.example.com').emailReason, /No verified routine/);
+  assert.ok(active.events.some(event => JSON.stringify(event).includes('standing category preference')));
+
+  const pollCount = calls.length;
+  time += 10 * 60_000;
+  await app.agent.tick();
+  assert.equal((await send('advance')).status, 202);
+  await app.agent.tick();
+  assert.equal(calls.length, pollCount);
+
+  // Settings apply to mail already reviewed, with no new discovery poll.
+  assert.equal((await send('live-category-preference', { category: 'technology', preference: 'remove' })).status, 202);
+  await app.agent.tick();
+  assert.equal(provider.sent.at(-1).to, 'leave@engineering.example.com');
+  assert.equal(calls.length, pollCount);
+
+  provider.deliver('news@pizza.example.com', user, 'Pizza discount', '', { headers: headers('pizza.example.com') });
+  await app.close();
+  await boot();
+  await drain();
+  assert.equal(provider.sent.length, 4);
+  assert.equal(provider.sent.at(-1).to, 'leave@pizza.example.com');
+  assert.equal(posts.length, 1);
+  assert.equal((await status()).categoryRules.technology, 'remove');
+  assert.equal((await send('live-autonomous', { enabled: false })).status, 202);
+  time += 20_000;
+  provider.deliver('deals@new.example.com', user, 'T-shirts on sale', '', { headers: headers('new.example.com') });
+  assert.equal((await send('poll')).status, 202);
+  await drain();
+  assert.equal(provider.sent.length, 4);
+});
+
 test('research extracts exact values and escalates unclear or consequential evidence', async () => {
   const email = procedureFrom('<p>Personal data deletion. Email our privacy team. Include your account name. Send from the address registered to the account.</p><a href="mailto:privacy@fixture.example">Contact</a><time datetime="P7D">7 days</time>');
   assert.equal(email.choice, 'email');
