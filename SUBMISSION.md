@@ -21,7 +21,7 @@
 
 **Local evaluation.** 3,849 synthetic messages and 144 labeled profiles. Local rules matched 116 dominant categories (80.6%). All 32 acknowledged unsubscribes matched the labeled safe standing policy and zero hit protected profiles. Six items went to review and eight manual opt-outs stayed in Subscriptions. The baseline used zero live inference calls. See [STATUS.md](STATUS.md) for context.
 
-**Walkthrough draft.** The 1:50 Qwen-narrated walkthrough is at `output/playwright/ghostme-hacksgiving-walkthrough.mp4` in the local checkout with selectable captions and a transcript. The live inbox shows two automatic retail opt-outs and monitoring. The simulated inbox shows thirty days of unsubscribing, preserving wanted mail, and following a single FitTrack data deletion case through completion. `node scripts/record-demo.mjs` regenerates the simulated source footage after Playwright Chromium is installed. [Live intake evidence](STATUS.md#private-external-inbox-evidence)
+**Walkthrough draft.** The 2:10 Qwen-narrated walkthrough is at `output/playwright/ghostme-hacksgiving-walkthrough.mp4` in the local checkout with selectable captions and a transcript. Full app views show two automatic retail opt-outs and monitoring in the live inbox. The simulated inbox shows thirty days of unsubscribing, keeping wanted mail, and following one FitTrack data deletion case from review and approval through the company’s reported outcome. `node scripts/record-demo.mjs` records the synthetic demo after Playwright Chromium is installed. [Live intake evidence](STATUS.md#private-external-inbox-evidence)
 
 **Hosted one-click limitation.** Fly’s built-in AgentMail connector returned HTTP 403 for the documented original-message route, even after the owner switched to a full-access AgentMail key. We reported the limitation to Fly. For Banana Republic and Athleta, GhostMe verified the branded email opt-out instructions and submitted both requests using email. [Live verification](STATUS.md#private-external-inbox-evidence) · [AgentMail original-message API](https://docs.agentmail.to/api-reference/inboxes/messages/get-raw)
 
@@ -30,10 +30,11 @@
 | Time | Show |
 | --- | --- |
 | 0:00–0:35 | Introduce unsubscribe, monitoring, account closure and data deletion. Set up the live and simulated inboxes. |
-| 0:35–0:57 | Show Banana Republic and Athleta in the live inbox. One-click unsubscribe fails, so GhostMe sends both email opt-outs and starts monitoring. |
-| 0:57–1:13 | Show the simulated inbox across thirty days, including unsubscribing, keeping a wanted newsletter and holding an unsafe opt-out for review. |
-| 1:13–1:36 | Follow the simulated FitTrack case from discovery and approval through the company’s reported deletion. |
-| 1:36–1:50 | Show why Wander Club needs a decision, then close with what GhostMe handled and what needs attention. |
+| 0:35–1:04 | Show Banana Republic and Athleta in the live inbox. One-click unsubscribe fails, so GhostMe sends both email opt-outs. Hold on AgentMail’s acceptance and the monitoring status. |
+| 1:04–1:23 | Show the simulated inbox across thirty days, including unsubscribing, keeping a wanted newsletter and holding an unsafe opt-out for review. |
+| 1:23–1:52 | Follow FitTrack from discovery and research through the approval click, company acknowledgment, and reported deletion. |
+| 1:52–2:05 | Show why Wander Club needs a decision and where to see what GhostMe handled. |
+| 2:05–2:10 | Close on the GhostMe logo. “The cleanup I used to put off now happens in the background.” |
 
 ## Social draft
 
