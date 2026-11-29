@@ -21,20 +21,19 @@
 
 **Local evaluation.** 3,849 synthetic messages and 144 labeled profiles. Local rules matched 116 dominant categories (80.6%). All 32 acknowledged unsubscribes matched the labeled safe standing policy and zero hit protected profiles. Six items went to review and eight manual opt-outs stayed in Subscriptions. The baseline used zero live inference calls. See [STATUS.md](STATUS.md) for context.
 
-**Private recording draft.** The 2:49 Qwen-narrated walkthrough is at `output/playwright/ghostme-hacksgiving-walkthrough.mp4` in the local checkout with selectable captions and a transcript. After the opening, it shows the private startup scan, the automatic Banana Republic and Athleta opt-outs, and FitTrack’s Jev-assisted correspondence. The synthetic demo follows. `node scripts/record-demo.mjs` regenerates the synthetic-only source after Playwright Chromium is installed. [Live intake evidence](STATUS.md#private-external-inbox-evidence)
+**Walkthrough draft.** The 1:50 Qwen-narrated walkthrough is at `output/playwright/ghostme-hacksgiving-walkthrough.mp4` in the local checkout with selectable captions and a transcript. The live inbox shows two automatic retail opt-outs and monitoring. The simulated inbox shows thirty days of unsubscribing, preserving wanted mail, and following a single FitTrack data deletion case through completion. `node scripts/record-demo.mjs` regenerates the simulated source footage after Playwright Chromium is installed. [Live intake evidence](STATUS.md#private-external-inbox-evidence)
 
 **Hosted one-click limitation.** Fly’s built-in AgentMail connector returned HTTP 403 for the documented original-message route, even after the owner switched to a full-access AgentMail key. We reported the limitation to Fly. For Banana Republic and Athleta, GhostMe verified the branded email opt-out instructions and submitted both requests using email. [Live verification](STATUS.md#private-external-inbox-evidence) · [AgentMail original-message API](https://docs.agentmail.to/api-reference/inboxes/messages/get-raw)
 
-## Two-to-three-minute recording script
+## Walkthrough timing
 
 | Time | Show |
 | --- | --- |
-| 0:00–0:23 | Explain how unwanted mail and unused accounts accumulate and what GhostMe can handle. |
-| 0:23–0:47 | Show the private launch scan and two accepted email opt-outs under the standing retail preference. Explain the HTTPS connector limitation, then show Banana Republic and Athleta in monitoring. |
-| 0:47–1:26 | Show Jev’s procedure decision and four actual emails for fictional FitTrack. Review the approved follow-up and company-reported outcome. |
-| 1:26–2:00 | Show the synthetic inbox at scale, Peak Outfitters’ acknowledged opt-out, the unsafe destination held in review, and The Daily Byte’s keep preference. |
-| 2:00–2:40 | Review and approve the exact synthetic FitTrack draft. Show why Wander Club stays open and review the synthetic summary. |
-| 2:40–2:49 | Close with GhostMe’s standing privacy mission. |
+| 0:00–0:35 | Introduce unsubscribe, monitoring, account closure and data deletion. Set up the live and simulated inboxes. |
+| 0:35–0:57 | Show Banana Republic and Athleta in the live inbox. One-click unsubscribe fails, so GhostMe sends both email opt-outs and starts monitoring. |
+| 0:57–1:13 | Show the simulated inbox across thirty days, including unsubscribing, keeping a wanted newsletter and holding an unsafe opt-out for review. |
+| 1:13–1:36 | Follow the simulated FitTrack case from discovery and approval through the company’s reported deletion. |
+| 1:36–1:50 | Show why Wander Club needs a decision, then close with what GhostMe handled and what needs attention. |
 
 ## Social draft
 
