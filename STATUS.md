@@ -35,6 +35,8 @@ The HTTPS path lets the owner verify the selected original message and separatel
 
 The private Sprite update preserved the completed FitTrack case and submitted one real email opt-out for Old Navy at **23:32:37 UTC**. The authenticated sender supplied a dedicated branded `leave.` address with a dotted token and no List-ID. GhostMe rechecked the exact approved envelope. AgentMail returned message and thread identifiers, and SQLite recorded one attempt and the monitoring state. Retailer processing is pending confirmation.
 
+On November 29 at 04:48 UTC the private Sprite scanned three new messages on startup before any browser activity. Authenticated Banana Republic and Athleta newsletter welcomes matched the owner’s standing **Retail promotions → Remove** rule. After original-message access blocked HTTPS one-click, GhostMe revalidated the branded email opt-out envelopes and submitted both requests. AgentMail accepted Banana Republic at 04:48:38.946 UTC and Athleta at 04:48:39.965 UTC. SQLite and the redacted walkthrough show both lists in monitoring. The retailer outcomes remain unconfirmed. The private service was stopped after capture. [Walkthrough draft and timings](SUBMISSION.md#two-to-three-minute-recording-script)
+
 ## Measured local fixtures
 
 | Measure | Result |
@@ -57,7 +59,7 @@ A read-only control-plane check at 23:34 UTC confirmed the Sprite was cold and p
 
 ## Known limitations
 
-- The hosted AgentMail connector rejected the documented `/raw` route with HTTP 403 and explicitly reported that the endpoint was unsupported. Normal message reads returned HTTP 200 for the same two messages, including after upgrading to a full-access key. Fly accepted the bug report through `fly feedback`. The local receipt retains the report ID. The verified live opt-out used the separate email path. [AgentMail original-message API](https://docs.agentmail.to/api-reference/inboxes/messages/get-raw)
+- The hosted AgentMail connector rejected the documented `/raw` route with HTTP 403 and explicitly reported that the endpoint was unsupported. Normal message reads returned HTTP 200 for the same two messages, including after upgrading to a full-access key. Fly accepted the bug report through `fly feedback`. The local receipt retains the report ID. The verified live opt-outs used email. [AgentMail original-message API](https://docs.agentmail.to/api-reference/inboxes/messages/get-raw)
 - External mailbox inference uses local rules. General external site research and authenticated account closure are deferred. The controlled HTML research covers FitTrack and Wander Club.
 - Anonymous visitors use only the synthetic demo and simulated transport. The private AgentMail workspace is disabled in public-demo mode.
 
