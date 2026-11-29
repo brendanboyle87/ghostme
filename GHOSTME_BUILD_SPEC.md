@@ -1722,3 +1722,7 @@ This sprint supersedes earlier Gmail and correspondence priorities. The original
 ## November 28 owner budget revision
 
 The owner approved a $15 gross Fly usage ceiling for the existing private Sprite. The effective circuit breaker uses the lower of the approved ceiling and the verified Free Plan allowance. Keep $3 as the default for configurations without a separately approved ceiling. Track the separately displayed $30 Sprites trial credit without applying it to the Free Plan conversion threshold. Preserve privacy, resource count, expiry, and shutdown controls.
+
+## Private launch and category preferences addendum
+
+The private AgentMail demo applies the same Keep, Review, and Remove categories as the synthetic demo. The owner activates standing authorization for the private inbox once. Ignore synthetic workspace preferences when deciding real actions. On activation or service startup, scan eligible existing mail and act on verified marketing that matches Remove. Preserve protected and Keep correspondence. Present unclear or unsupported actions for review. Private mailbox checks run at startup and on demand during the review period. Leave recurring wakes paused unless separately authorized. Keep the Sprite off while the owner adds demo email.

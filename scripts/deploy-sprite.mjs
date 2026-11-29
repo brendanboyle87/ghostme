@@ -190,7 +190,8 @@ function runtimeEnvironment({ password, endpoint, appOrigin, limit, approval }) 
     `GHOSTME_TYPESAFE_ENDPOINT=${endpoint}`, `GHOSTME_PASSWORD=${password}`,
     ...(approval.agentMailEndpoint ? [
       `GHOSTME_AGENTMAIL_ENDPOINT=${approval.agentMailEndpoint}`, `GHOSTME_AGENTMAIL_USER_INBOX=${approval.agentMailUserInbox}`,
-      `GHOSTME_AGENTMAIL_BUSINESS_INBOX=${approval.agentMailBusinessInbox}`
+      `GHOSTME_AGENTMAIL_BUSINESS_INBOX=${approval.agentMailBusinessInbox}`,
+      ...(approval.agentMailAutoUnsubscribeInbox ? [`GHOSTME_AGENTMAIL_AUTO_UNSUBSCRIBE_INBOX=${approval.agentMailAutoUnsubscribeInbox}`] : [])
     ] : []), ''].join('\n');
 }
 
@@ -257,6 +258,10 @@ export async function runDeployment(action, { target, approval, observation, sta
       emailAddress(approval.agentMailBusinessInbox) !== approval.agentMailBusinessInbox ||
       approval.agentMailUserInbox === approval.agentMailBusinessInbox)) {
     throw new Error('Configure the AgentMail gateway and two verified, distinct inboxes before installing');
+  }
+  if (Object.hasOwn(approval, 'agentMailAutoUnsubscribeInbox') &&
+      (!approval.agentMailEndpoint || approval.agentMailAutoUnsubscribeInbox !== approval.agentMailUserInbox)) {
+    throw new Error('Automatic unsubscribe approval must match the private AgentMail user inbox');
   }
   try {
     await read(() => api.service());

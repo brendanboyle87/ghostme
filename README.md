@@ -56,6 +56,8 @@ Gmail remains **Coming soon**. The existing metadata-only adapter and provider i
 
 During private review, scheduled Codex mailbox wakes and the cost watchdog are paused. GhostMe processes due mail at service startup, and **Check for mail** triggers an on-demand check in the private workspace. AgentMail continues to receive mail while the Sprite sleeps. The synthetic demo advances on its own clock after activation. The December 2 shutdown and verification remain scheduled. [Automation runbook](docs/AUTOMATIONS.md)
 
+The private AgentMail workspace uses Keep, Review and Remove preferences. In the hosted test, a launch scan applied the owner’s standing retail preference and automatically sent email opt-outs for Banana Republic and Athleta before the dashboard opened. AgentMail accepted both requests and GhostMe entered monitoring. The narrated walkthrough includes this sequence. [AgentMail workflow](docs/AGENTMAIL.md) · [Verified results](STATUS.md#private-external-inbox-evidence) · [Walkthrough and timings](SUBMISSION.md#two-to-three-minute-recording-script)
+
 Continuous mailbox monitoring is a production goal. A production deployment would use an inbox event or a durable hosted schedule to trigger the same worker. On the demo deployment, fewer wakeups reduce active CPU and memory usage. Retained storage remains metered while the Sprite sleeps. [Fly Sprite pricing](https://fly.io/sprites/#pricing)
 
 ## Verify

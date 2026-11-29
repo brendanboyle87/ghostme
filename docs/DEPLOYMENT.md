@@ -62,3 +62,5 @@ If the owner later approves public synthetic access, record that decision separa
 ## Final sprint setup
 
 The live transport uses the two selected inboxes from the existing AgentMail connector. In the ignored deployment approval record add `agentMailEndpoint`, `agentMailUserInbox`, and `agentMailBusinessInbox` together. Keep the provider key in Fly's connector configuration. The deployment validates the private Sprite origin, confirmed gateway host, and distinct inbox identifiers before copying the allowlisted app and private environment. [AgentMail runtime and review](AGENTMAIL.md)
+
+For the owner-approved automatic launch demo, `agentMailAutoUnsubscribeInbox` in the private approval record must exactly match `agentMailUserInbox`. The runtime reads the same value through `GHOSTME_AGENTMAIL_AUTO_UNSUBSCRIBE_INBOX`. An update of the existing private service must apply the allowlisted package and that owner-only environment together after the owner clears launch. The setting activates the private standing preference before the first scan and preserves later changes made in Settings. [Startup verification](../STATUS.md#private-external-inbox-evidence)
