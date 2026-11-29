@@ -4,11 +4,23 @@
 
 GhostMe is a persistent personal privacy agent. It discovers unwanted subscriptions and forgotten accounts, researches how to exit them, and follows up on authorized requests. It protects important mail and brings consequential decisions to the owner.
 
+Built for Hacksgiving on **Fly.io Sprites** with **TypeSafeAI Jev** for structured decisions and **AgentMail** for real email. [Official TypeSafeAI Sprites Connector](https://fly.io/sprites/jev/)
+
+## How GhostMe uses TypeSafeAI Jev
+
+| Decision | What Jev evaluates |
+| --- | --- |
+| Mailbox triage | Aggregated signals for message category, preference fit, transactional risk, account evidence, and whether an owner should review. |
+| Privacy research | Which links in a controlled company site are relevant, and which deletion procedure the evidence supports. |
+| Follow-through | Whether a reply acknowledges the request, asks for verification, is ambiguous, or reports completion. |
+
+The private Sprite recorded **12 real Jev calls** through the official connector. Three classified synthetic mailing-list profiles, seven supported research, and two interpreted actual replies from the fictional FitTrack business over AgentMail. The worker applies deterministic authorization and records each outcome in SQLite. Real external mailbox classification runs locally, and GhostMe supplies bounded evidence to Jev. [TypeSafe integration](src/classifier.js) · [Research and reply decisions](src/research.js) · [Verified run](STATUS.md)
+
 ![GhostMe Home after a 30-day synthetic run](docs/ghostme-local.png)
 
 ## Run the synthetic demo
 
-Node.js 22.16 or newer is required. The demo needs no email account, provider key, or cloud resource.
+Node.js 22.16 or newer is required. The local demo uses synthetic mail and local classification rules. You can run it without an email account, provider key, or cloud resource.
 
 ```sh
 npm ci
@@ -17,7 +29,7 @@ npm start
 
 Open [localhost:3000](http://127.0.0.1:3000) and choose **Experience GhostMe**. Alex Morgan’s standing mission starts an isolated synthetic workspace. The backend advances 30 simulated days in about two and a half minutes. Browse Home, Activity, Needs You, Subscriptions, Privacy Cases, and Settings while the agent works. From day 7, open FitTrack to review and approve its exact deletion draft, then watch the case progress. The demo completes with outstanding decisions still available. [Private review and walkthrough](docs/PRIVATE_REVIEW.md)
 
-Use `node --env-file-if-exists=.env src/server.js` to load private local configuration. For an undecorated run, the server listens on loopback. SQLite persists in the ignored `.ghostme/` directory. Each demo session gets its own expiring cookie and scoped database.
+Use `node --env-file-if-exists=.env src/server.js` to load private local configuration. By default, the server listens on loopback. SQLite persists in the ignored `.ghostme/` directory. Each demo session gets its own expiring cookie and scoped database.
 
 ## How it works
 

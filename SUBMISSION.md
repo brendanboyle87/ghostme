@@ -13,8 +13,8 @@
 | Entrant name and email | Owner completes the form with the intended contact. |
 | Agent | GhostMe |
 | Description | GhostMe works toward a standing privacy mission using mailbox metadata. It unsubscribes from verified unwanted mailing lists, escalates uncertain cases, and tracks approved personal data deletion requests. |
-| Official Sprites Connector | Official TypeSafeAI Jev and AgentMail connectors. The Sprite verified Jev classification, AgentMail headers and threads, and a complete approved FitTrack lifecycle with four actual emails between the controlled inboxes. |
-| Code | [GhostMe repository](https://github.com/brendanboyle87/ghostme). Currently private. Verify reviewer access before submission. |
+| Official Sprites Connectors | **TypeSafeAI Jev** for mailbox triage, research decisions, and reply interpretation. **AgentMail** for four actual FitTrack case emails and one approved Old Navy opt-out submission. [Verified evidence](STATUS.md) |
+| Code | [GhostMe repository](https://github.com/brendanboyle87/ghostme) |
 | Demo | Local demonstration verified. Add the approved synthetic recording URL or a separately authorized public demo URL. |
 | Social post | Add the approved post URL after publication. |
 | Additional context | Synthetic history provides volume. Controlled companies provide reproducible business outcomes, and private AgentMail correspondence travels over real email. Gmail is planned for existing personal inboxes. |
@@ -44,7 +44,7 @@ I built GhostMe for Hacksgiving, @flydotio. Give it a standing privacy mission a
 - [x] Verify the owner-approved FitTrack case, actual AgentMail delivery, threaded follow-up, and Jev interpretation of both responses.
 - [ ] Verify the submitted code and demo links are accessible to judges without exposing credentials or private integrations.
 - [ ] Edit the recording and text to reflect verified behavior and obtain the owner's approval.
-- [ ] Obtain authorization to publish a supported social post tagging `@flydotio`. Add the resulting link.
-- [ ] Obtain separate approval to submit the entry. The official deadline is November 29, 2026 at 11:59 p.m. Pacific.
+- [ ] Owner publishes a supported social post tagging `@flydotio` and adds its link.
+- [ ] Owner submits the entry. The official deadline is November 29, 2026 at 11:59 p.m. Pacific.
 
 [Official Hacksgiving rules](https://fly.io/hacksgiving/) · [Official submission form](https://docs.google.com/forms/d/e/1FAIpQLSfZ_xearoDOSRXI3VjAbM4BJlObUdxSFO0SDwyZ8G6M2lapRQ/viewform)
