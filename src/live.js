@@ -44,6 +44,11 @@ const categoryEvidence = {
   social: /\b(?:social network|friend requests?|community digest|new followers?)\b/i,
 };
 
+// These retail senders use their own branded leave domains for their marketing lists.
+const retailMailDomains = new Set(['email.oldnavy.com', 'email.gap.com', 'email.bananarepublic.com', 'email.athleta.com']);
+const welcomeSubject = /\b(?:welcome|thank(?:s| you) for signing up)\b/i;
+const accountSubject = /\b(?:account|verify|verification|confirm|sign[- ]in|log[- ]?in|rewards|membership|member|password|order|shipping|shipment|payment|receipt|card)\b/i;
+
 const categoryFor = (assessment, previous) => assessment.senderCategory === 'other' && !assessment.categoryConflict ?
   previous?.senderCategory ?? 'other' : assessment.senderCategory;
 
@@ -54,12 +59,18 @@ async function assessExternal(message, signal) {
   if (/\b(?:tracking (?:number|update)|shipped|billing statement|refund|payment failed|delivery confirmation|(?:booking|reservation|appointment) (?:confirmed|confirmation)|bill (?:is )?due)\b/i.test(subject)) signals.push('transaction');
   if (/\b(?:confirm (?:your )?(?:email|account)|sign-in link|two-factor|one-time code|account (?:notice|alert))\b/i.test(subject)) signals.push('security');
   if (/\b(?:free shipping|storewide|doorbusters?|black friday|cyber monday|\d{1,2}%\s*off)\b|\$\d{1,4}\s*off\b/i.test(subject)) signals.push('promotion');
+  const retailSender = message.aligned && retailMailDomains.has(domain);
+  const retailWelcome = retailSender && welcomeSubject.test(subject);
+  const accountWelcome = retailWelcome && accountSubject.test(subject);
+  const candidate = retailWelcome && !accountWelcome && mailtoUnsubscribe(message);
+  if (routineEmailOptOut(candidate) && candidate.destination.endsWith('@leave.' + domain)) signals.push('newsletter');
   const matches = Object.entries(categoryEvidence).filter(([, pattern]) => pattern.test(subject)).map(([key]) => key);
-  const senderCategory = matches.length === 1 ? matches[0] : matches.length === 0 && /\.(?:shop|store)$/.test(domain) ? 'retail' : 'other';
+  const senderCategory = matches.length === 1 ? matches[0] :
+    matches.length === 0 && (retailSender || /\.(?:shop|store)$/.test(domain)) ? 'retail' : 'other';
   // Classify original external metadata locally. Keep raw subjects and identifiers outside inference.
   const sensitive = /\b(?:medical|hospital|patient|bank|tax|security|insurance|health|employment|government|payroll|prescription|benefits)\b/i.test(subject)
     || /(?:^|[.\-])(?:gov|mil|edu|bank|health|insurance)(?:[.\-]|$)/i.test(domain)
-    || matches.some(key => ['finance', 'jobs'].includes(key));
+    || accountWelcome || matches.some(key => ['finance', 'jobs'].includes(key));
   const decision = await localClassifier.classify({ messageSignals: signals, senderCategory,
     protectedSender: Boolean(message.protectedHint || sensitive), historicalMessages: 1,
     registrationEvidence: signals.includes('registration') }, { signal });

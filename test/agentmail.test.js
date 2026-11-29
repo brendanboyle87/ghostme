@@ -234,13 +234,13 @@ test('live launch applies category preferences to an existing mixed inbox and re
   const rawCalls = [];
   const posts = [];
   const updates = 'offers@updates.example.com';
-  const noListRecipient = 'Leave-aB-d.42@leave.style.example.com';
+  const noListRecipient = 'Leave-aB-d.42@leave.email.bananarepublic.com';
   const headers = domain => ({ 'List-Unsubscribe': '<mailto:leave@' + domain + '>' });
   const oneClickHeaders = {
     'List-Unsubscribe': '<https://manage.example.com/unsubscribe>, <mailto:leave@updates.example.com>',
     'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click'
   };
-  provider.deliver('sales@style.example.com', user, 'Take 30% off jeans', '', {
+  provider.deliver('fixture@email.bananarepublic.com', user, 'Welcome to the list!', '', {
     headers: { 'List-Unsubscribe': '<mailto:' + noListRecipient + '>' }
   });
   provider.deliver(updates, user, 'Takeout offer', '', { headers: oneClickHeaders });
@@ -368,6 +368,12 @@ test('an approved inbox starts automatic unsubscribe before any browser request 
     headers: { 'List-Unsubscribe': `<mailto:leave@${domain}>` }
   });
   deliver('store.example.com');
+  provider.deliver('rewards-fixture@email.athleta.com', user, 'Welcome to your rewards membership', '', {
+    headers: { 'List-Unsubscribe': '<mailto:Leave-fixture.42@leave.email.athleta.com>' }
+  });
+  provider.deliver('fixture@independent.example.com', user, 'Welcome to the list!', '', {
+    headers: { 'List-Unsubscribe': '<mailto:Leave-fixture.42@leave.independent.example.com>' }
+  });
   const env = { PORT: '0', GHOSTME_DATA_DIR: directory, GHOSTME_PASSWORD: 'fixture-owner-password',
     GHOSTME_AGENTMAIL_USER_INBOX: user, GHOSTME_AGENTMAIL_BUSINESS_INBOX: business,
     GHOSTME_AGENTMAIL_AUTO_UNSUBSCRIBE_INBOX: user };
@@ -393,6 +399,8 @@ test('an approved inbox starts automatic unsubscribe before any browser request 
   assert.equal(provider.sent.length, 1);
   const status = await fetch(`http://127.0.0.1:${app.server.address().port}${path}`, { headers: { Authorization: auth } }).then(response => response.json());
   assert.equal(status.autonomous, false);
+  assert.equal(status.newsletters.find(item => item.sender === 'rewards-fixture@email.athleta.com').preference, 'keep');
+  assert.equal(status.newsletters.find(item => item.sender === 'fixture@independent.example.com').preference, 'review');
   assert.ok(status.newsletters.some(item => item.sender === 'offers@another.example.com'));
 });
 
