@@ -57,7 +57,7 @@ A read-only control-plane check at 23:34 UTC confirmed the Sprite was cold and p
 
 ## Known limitations
 
-- AgentMail list metadata lacks exact signed-header coverage. HTTPS one-click uses the original message when available. The hosted gateway denied that endpoint during the live probe. The verified live opt-out used the separate email path.
+- The hosted AgentMail connector rejected the documented `/raw` route with HTTP 403 and explicitly reported that the endpoint was unsupported. Normal message reads returned HTTP 200 for the same two messages, including after upgrading to a full-access key. Fly accepted the bug report through `fly feedback`. The local receipt retains the report ID. The verified live opt-out used the separate email path. [AgentMail original-message API](https://docs.agentmail.to/api-reference/inboxes/messages/get-raw)
 - External mailbox inference uses local rules. General external site research and authenticated account closure are deferred. The controlled HTML research covers FitTrack and Wander Club.
 - Anonymous visitors use only the synthetic demo and simulated transport. The private AgentMail workspace is disabled in public-demo mode.
 

@@ -23,6 +23,8 @@
 
 **Private recording draft.** The 2:59 Qwen-narrated walkthrough is at `output/playwright/ghostme-hacksgiving-walkthrough.mp4` in the local checkout with selectable captions and a transcript. The recording includes redacted live intake, the one accepted Old Navy email opt-out, and FitTrack’s correspondence. `node scripts/record-demo.mjs` regenerates the synthetic-only source after Playwright Chromium is installed. [Live intake evidence](STATUS.md#private-external-inbox-evidence)
 
+**Hosted one-click limitation.** Fly’s built-in AgentMail connector returned HTTP 403 for the documented original-message route on two real messages. The error persisted after the owner switched to a full-access AgentMail key. GhostMe held those requests because it could not verify the signed unsubscribe headers. We reported the connector limitation to Fly. The recorded Old Navy submission used a separate, owner-approved email opt-out. [Live verification](STATUS.md#private-external-inbox-evidence) · [AgentMail original-message API](https://docs.agentmail.to/api-reference/inboxes/messages/get-raw)
+
 ## Two-to-three-minute recording script
 
 | Time | Show |
