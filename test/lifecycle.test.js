@@ -224,3 +224,18 @@ test('supported CLI request adapters keep explicit target scope and strip respon
     '--url-auth', 'sprite', '--private-access', 'admins']);
   deepEqual(commands[2].slice(-5), ['--', 'node', 'scripts/runtime-control.mjs', 'shutdown', 'expired']);
 });
+
+test('session inventory accepts active-session envelopes and rejects incomplete listings', async () => {
+  const session = { id: 42, workdir: config.remoteProjectDir, created: '2026-11-28T00:00:00Z' };
+  let payload = { sessions: [session], count: 1 };
+  const api = management(config, async () => JSON.stringify(payload) + '\n200');
+  deepEqual(await api.sessions(), [session]);
+  payload = { sessions: [], count: 0 };
+  deepEqual(await api.sessions(), []);
+  payload = [{ ...session, is_active: true }, { id: 43, is_active: false }];
+  deepEqual(await api.sessions(), [{ ...session, is_active: true }]);
+  payload = { sessions: [], count: 1 };
+  await rejects(api.sessions(), /inventory is incomplete/);
+  payload = { sessions: [], count: 0, error: 'session manager unavailable' };
+  await rejects(api.sessions(), /inventory is incomplete/);
+});
