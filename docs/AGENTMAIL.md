@@ -34,4 +34,6 @@ The local version shares the synthetic Keep, Review and Remove categories with t
 
 The worker finishes its requested scan before evaluating automatic actions. It requires authenticated marketing, prefers verified HTTPS, validates the exact email fallback, and limits automatic mailto content to routine opt-out language. Keep, protected and uncertain mail remain intact. The initial window is seven days and later scans use the saved cursor. A service start or the **Check for mail** button requests a scan. Fictional clock changes and other operations do not initiate recurring polling. Hosted verification of this path is pending.
 
+The owner can also authorize automatic unsubscribe in the private deployment record for the exact user inbox. The next launch then scans and acts before a browser connects. A saved switch to review first survives restarts. [Private startup configuration](DEPLOYMENT.md#final-sprint-setup)
+
 Run `node --test test/one-click.test.js` for the local signed-message and approval workflow. The hosted gateway returned HTTP 403 for the original-message route during the private inbox test. A live one-click request still requires successful original-message retrieval and signature verification. [Live intake evidence](../STATUS.md#private-external-inbox-evidence)

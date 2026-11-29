@@ -40,6 +40,7 @@ export function readConfig(env = process.env) {
   const userInbox = env.GHOSTME_AGENTMAIL_USER_INBOX ?? '';
   const businessInbox = env.GHOSTME_AGENTMAIL_BUSINESS_INBOX ?? '';
   const password = env.GHOSTME_PASSWORD ?? '';
+  const launchUnsubscribeInbox = env.GHOSTME_AGENTMAIL_AUTO_UNSUBSCRIBE_INBOX ?? '';
   const date = env.DEPLOYMENT_EXPIRES_AT ?? (deployed ? deploymentExpiration : null);
   const expiresAt = date ? Date.parse(date) : Infinity;
   const flyLimit = Number(env.FLY_ESTIMATED_USAGE_LIMIT_USD ?? defaultFlyUsageLimit);
@@ -54,6 +55,9 @@ export function readConfig(env = process.env) {
       emailAddress(businessInbox) !== businessInbox || userInbox === businessInbox)) {
     throw new Error('AgentMail requires an expiring private Sprite and two distinct inboxes');
   }
+  if (launchUnsubscribeInbox && (publicDemo || !password || launchUnsubscribeInbox !== userInbox || emailAddress(userInbox) !== userInbox)) {
+    throw new Error('Automatic unsubscribe must match the private AgentMail user inbox');
+  }
   const origins = new Set();
   if (env.GHOSTME_ORIGIN) {
     const origin = new URL(env.GHOSTME_ORIGIN);
@@ -63,7 +67,7 @@ export function readConfig(env = process.env) {
   if (publicDemo && (!deployed || !origins.size)) throw new Error('A public demo requires an explicit hosted origin');
   const runtimeDir = deployed ? (env.GHOSTME_RUNTIME_DIR ?? join(homedir(), 'ghostme-runtime')) : null;
   return {
-    deployed, publicDemo, endpoint, mailEndpoint, userInbox, businessInbox, password, origins, expiresAt, flyLimit, runtimeDir,
+    deployed, publicDemo, endpoint, mailEndpoint, userInbox, businessInbox, launchUnsubscribeInbox, password, origins, expiresAt, flyLimit, runtimeDir,
     port: integer(env.PORT, deployed ? 8080 : 3000, 0, 65535),
     dataDir: env.GHOSTME_DATA_DIR ?? (runtimeDir ?? fileURLToPath(new URL('../.ghostme/', import.meta.url)))
   };
@@ -418,7 +422,11 @@ export async function startApp({ config = readConfig(), hold, now = Date.now, fo
     guard.close();
     throw error;
   }
-  const owner = live && guard.visit(liveOwnerId);
+  let owner = live && guard.visit(liveOwnerId);
+  if (live && config.launchUnsubscribeInbox === live.userInbox && !guard.stopped()) {
+    if (!owner && guard.enableLiveOwner()) owner = guard.visit(liveOwnerId);
+    if (owner) live.enableForLaunch(agent.storeFor(owner));
+  }
   if (owner && !owner.agent_paused && !guard.stopped()) {
     live.requestScan();
     guard.requestLiveCycle({ earliest: live.nextPoll() });

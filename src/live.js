@@ -106,6 +106,12 @@ export function createLiveRuntime({ dataDir, provider, userInbox, businessInbox,
   const saveBusinessState = (reference, state) => business.prepare('INSERT INTO business_requests VALUES (?,?) ON CONFLICT(reference) DO UPDATE SET state=excluded.state')
     .run(reference, state);
   const autoEnabled = () => cursor(user, 'automaticUnsubscribe') === true;
+  function setAutonomous(store, enabled) {
+    if (cursor(user, 'automaticUnsubscribe') === enabled) return;
+    setCursor(user, 'automaticUnsubscribe', enabled);
+    store.record('preference', enabled ? 'Automatic unsubscribe enabled for private AgentMail' : 'Private AgentMail switched to review first',
+      { provenance: liveSource, authorization: 'Your standing category preferences' });
+  }
   const nextPoll = () => Math.max(now(), (cursor(user, 'lastPoll') ?? 0) + minimumPollInterval);
   const requestScan = () => {
     if (!cursor(user, 'requestedScan')) setCursor(user, 'requestedScan', { business: true, inbox: true, started: false });
@@ -449,11 +455,9 @@ export function createLiveRuntime({ dataDir, provider, userInbox, businessInbox,
     lastPoll: () => cursor(user, 'lastPoll') ?? 0,
     nextPoll,
     requestScan,
-    setAutonomous(store, enabled) {
-      if (autoEnabled() === enabled) return;
-      setCursor(user, 'automaticUnsubscribe', enabled);
-      store.record('preference', enabled ? 'Automatic unsubscribe enabled for private AgentMail' : 'Private AgentMail switched to review first',
-        { provenance: liveSource, authorization: 'Your standing category preferences' });
+    setAutonomous,
+    enableForLaunch(store) {
+      if (cursor(user, 'automaticUnsubscribe') === null) setAutonomous(store, true);
     },
     status(store) {
       const items = newsletterItems();

@@ -359,6 +359,43 @@ test('live launch applies category preferences to an existing mixed inbox and re
   assert.equal(provider.sent.length, 4);
 });
 
+test('an approved inbox starts automatic unsubscribe before any browser request and remembers revocation', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'ghostme-agentmail-launch-'));
+  let time = Date.UTC(2026, 10, 28);
+  const now = () => time;
+  const provider = inboxFixture(now);
+  const deliver = domain => provider.deliver('offers@' + domain, user, 'Denim sale', '', {
+    headers: { 'List-Unsubscribe': `<mailto:leave@${domain}>` }
+  });
+  deliver('store.example.com');
+  const env = { PORT: '0', GHOSTME_DATA_DIR: directory, GHOSTME_PASSWORD: 'fixture-owner-password',
+    GHOSTME_AGENTMAIL_USER_INBOX: user, GHOSTME_AGENTMAIL_BUSINESS_INBOX: business,
+    GHOSTME_AGENTMAIL_AUTO_UNSUBSCRIBE_INBOX: user };
+  assert.throws(() => readConfig({ ...env, GHOSTME_AGENTMAIL_AUTO_UNSUBSCRIBE_INBOX: business }), /must match the private/);
+  const config = readConfig(env);
+  let app;
+  const boot = async () => {
+    app = await startApp({ config, now, mailProvider: provider, ownerEnv: {} });
+    await app.agent.tick();
+  };
+  t.after(async () => { await app?.close(); rmSync(directory, { recursive: true, force: true }); });
+  await boot();
+  assert.deepEqual(provider.sent.map(message => message.to), ['leave@store.example.com']);
+  const origin = 'http://127.0.0.1:' + app.server.address().port;
+  const auth = 'Basic ' + Buffer.from('ghostme:' + config.password).toString('base64');
+  const path = '/api/owner/agentmail';
+  assert.equal((await fetch(origin + path, { method: 'POST', headers: { Authorization: auth, Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'live-autonomous', enabled: false }) })).status, 202);
+  await app.close();
+  time += 20_000;
+  deliver('another.example.com');
+  await boot();
+  assert.equal(provider.sent.length, 1);
+  const status = await fetch(`http://127.0.0.1:${app.server.address().port}${path}`, { headers: { Authorization: auth } }).then(response => response.json());
+  assert.equal(status.autonomous, false);
+  assert.ok(status.newsletters.some(item => item.sender === 'offers@another.example.com'));
+});
+
 test('research extracts exact values and escalates unclear or consequential evidence', async () => {
   const email = procedureFrom('<p>Personal data deletion. Email our privacy team. Include your account name. Send from the address registered to the account.</p><a href="mailto:privacy@fixture.example">Contact</a><time datetime="P7D">7 days</time>');
   assert.equal(email.choice, 'email');

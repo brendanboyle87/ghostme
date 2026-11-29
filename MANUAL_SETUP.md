@@ -7,7 +7,7 @@ One private `ghostme` Sprite is deployed in the existing Fly Free-plan organizat
 | When | Owner action |
 | --- | --- |
 | Private review | Open an authenticated loopback proxy and use the review password stored locally. Try the synthetic demo and the private AgentMail case. |
-| Before the live launch demo | Add the test newsletters to the existing user inbox and tell the operator when to proceed. In private Settings, activate automatic AgentMail unsubscribe using Keep, Review and Remove. On the first scan, capture automatic submissions and held mail together. |
+| Before the live launch demo | Add the test newsletters to the existing user inbox and confirm when to proceed. The locally staged approval activates Keep, Review and Remove at startup. On the first scan, capture automatic submissions and held mail together. |
 | Completed | The owner approved FitTrack’s exact draft and one timed follow-up. The later private run submitted one real email opt-out to Old Navy. AgentMail accepted it and GhostMe began monitoring. [Observed results](STATUS.md#private-external-inbox-evidence) |
 | Before further hosted testing or the budget cutoff | Check the Fly billing dashboard for gross organization usage, cycle, remaining allowance, and credit details. Confirm TypeSafe prepaid balance and AgentMail daily allowance in their consoles. |
 | Through December 2 verification | Keep the Mac awake, online and running Codex. The owner paused the cost watchdog during private review. |

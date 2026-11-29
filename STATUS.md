@@ -37,6 +37,8 @@ The private Sprite update preserved the completed FitTrack case and submitted on
 
 The local category-preference test started with nine existing inbox messages across three AgentMail fixture pages. The normal worker accepted two email opt-outs and one verified one-click fixture submission under the default category rules. It preserved technology and transactional mail, held an unauthenticated message and an unsupported request, and left the FitTrack request awaiting approval. A preference change applied to already scanned mail. A restart picked up a new eligible message without an open dashboard, and an idle worker issued no scheduled polling requests. All 53 Node tests and four Chromium journeys passed, including private Settings activation and the live activity entry with fixture transport. The Sprite was kept off at the owner's request. No category-authorized submission has been tested live.
 
+The owner approved enabling the category rules as part of the private demo startup. The local deployment record binds that approval to the existing user inbox. A startup fixture sent an eligible opt-out before its first browser request. A later switch to review first persisted across restart. The Sprite has yet to receive this update.
+
 ## Measured local fixtures
 
 | Measure | Result |
