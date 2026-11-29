@@ -41,6 +41,8 @@ The owner approved enabling the category rules as part of the private demo start
 
 On November 29 at 04:22 UTC the authorized private Sprite startup applied the category rules with no dashboard open. It processed four new external messages, submitted zero automatic requests and preserved the previous FitTrack and approved external unsubscribe records. The connector denied original-message retrieval with HTTP 403 for two newly received one-click candidates. Other mailto destinations or message classifications did not qualify. The walkthrough retains the previously verified individual send. The private service was stopped after inspection. The Fly control plane reported zero active sessions; the local shutdown adapter now accepts the current session inventory format. [Fly session API](https://docs.fly.io/sprites/api/exec/list-exec-sessions)
 
+A read-only retest at 04:37 UTC after the owner updated to a full-access AgentMail key returned 200 for normal reads of both messages. The built-in connector explicitly reported that it did not support the `/raw` endpoint, returning 403 before the signed-download step. The app service stayed stopped. The public-safe reproduction draft and private request references are kept in the ignored local lifecycle directory. [AgentMail original-message API](https://docs.agentmail.to/api-reference/inboxes/messages/get-raw)
+
 ## Measured local fixtures
 
 | Measure | Result |
